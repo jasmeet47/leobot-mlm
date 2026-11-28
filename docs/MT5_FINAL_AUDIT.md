@@ -1,5 +1,7 @@
 # MT5 Live Trading Display — isolated implementation audit
 
+> Historical pre-deployment audit. The owner subsequently approved Beta and Production deployment with the display OFF. See [current deployment status](MT5_DEPLOYMENT_STATUS.md); the original no-deployment/Production-unchanged entries below describe the state before that follow-up approval.
+
 Date: 28 November 2026 (IST). Branch: `feature/mt5-readonly-bridge-20261128`.
 Base commit: `0f7637ed01753c678dd7e88f63f8cf1670f3c59b`.
 

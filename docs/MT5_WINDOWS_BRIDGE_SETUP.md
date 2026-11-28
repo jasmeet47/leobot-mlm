@@ -2,7 +2,7 @@
 
 ## Scope and approval boundary
 
-Prepared on `feature/mt5-readonly-bridge-20261128`. No deployment, remote migration, activation, purchase or real broker connection has been performed. Owner approval is required before any Beta deployment. Production and the existing Demo service/database must not be targeted.
+Prepared on `feature/mt5-readonly-bridge-20261128`. The owner subsequently approved deployment to Beta and Production with display OFF; see [current deployment status](MT5_DEPLOYMENT_STATUS.md). No activation, purchase or real broker connection has been performed. Windows/investor acceptance and display activation still need owner-supervised setup. The existing Demo service/database must not be targeted.
 
 The existing Render Linux PHP 8.3/Apache service cannot run the Windows MetaTrader5 SDK. A Windows PC running the broker's official MT5 terminal collects read-only data and sends signed HTTPS snapshots to Laravel. There is no paid API, VPS requirement, inbound Windows port or order interface. The Windows PC, terminal and bridge must stay running. Render Free cold starts and sleep can delay sync; 5-second polling is not an uptime guarantee.
 
@@ -12,7 +12,7 @@ The existing Render Linux PHP 8.3/Apache service cannot run the Windows MetaTrad
 - Existing `auth`, `account.not_blocked`, `admin` middleware, web sessions, CSRF, Laravel Crypt, no-store responses, navy/gold branding and admin navigation reused.
 - No broker SDK, credentials, live account storage or MT5 bridge existed in the checked-in implementation.
 - New storage is only `mt5_accounts`, `mt5_snapshots`, `mt5_bridge_nonces`, `mt5_admin_audits`, plus `mt5_display_settings.selected_account_id`.
-- The additive migration resets the MT5 display OFF and clears selection. It never seeds trading values or writes financial tables. Do not apply it to Production under this approval.
+- The additive migration resets the MT5 display OFF and clears selection. It never seeds trading values or writes financial tables. Only the explicitly approved targeted MT5 migration may be applied to Production; do not run unrelated pending migrations.
 - Repository migrations and Docker/deployment files were audited. Only the disposable local database was inspected/migrated; remote Production/Demo schemas and settings were not accessed.
 
 ## After owner approval: Beta Laravel preparation
