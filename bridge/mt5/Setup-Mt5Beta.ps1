@@ -20,10 +20,13 @@ $PayloadHashes = @{
 
 function Protect-PrivateDirectory([string]$Path) {
     if ((Get-Item -LiteralPath $Path).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unsafe directory.' }
-    $security = New-Object System.Security.AccessControl.DirectorySecurity
+    $security = Get-Acl -LiteralPath $Path
     $security.SetAccessRuleProtection($true, $false)
     $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
-    $security.SetOwner($sid)
+    # Preserve the existing owner: setting an owner unnecessarily requires WRITE_OWNER.
+    foreach ($existingRule in @($security.Access)) {
+        [void]$security.RemoveAccessRuleSpecific($existingRule)
+    }
     $inherit = [Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [Security.AccessControl.InheritanceFlags]::ObjectInherit
     foreach ($identity in @($sid, (New-Object Security.Principal.SecurityIdentifier('S-1-5-18')))) {
         $rule = New-Object Security.AccessControl.FileSystemAccessRule($identity, 'FullControl', $inherit, 'None', 'Allow')
@@ -34,10 +37,13 @@ function Protect-PrivateDirectory([string]$Path) {
 
 function Protect-PrivateFile([string]$Path) {
     if ((Get-Item -LiteralPath $Path).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unsafe file.' }
-    $security = New-Object System.Security.AccessControl.FileSecurity
+    $security = Get-Acl -LiteralPath $Path
     $security.SetAccessRuleProtection($true, $false)
     $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
-    $security.SetOwner($sid)
+    # Preserve the existing owner: setting an owner unnecessarily requires WRITE_OWNER.
+    foreach ($existingRule in @($security.Access)) {
+        [void]$security.RemoveAccessRuleSpecific($existingRule)
+    }
     foreach ($identity in @($sid, (New-Object Security.Principal.SecurityIdentifier('S-1-5-18')))) {
         $security.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($identity, 'FullControl', 'Allow')))
     }
@@ -111,10 +117,17 @@ function Find-Terminal([string]$Preferred) {
 }
 
 try {
-    if ($env:OS -ne 'Windows_NT' -or -not [Environment]::Is64BitOperatingSystem) { throw '64-bit Windows required.' }
+    if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT -or -not [Environment]::Is64BitOperatingSystem) { throw '64-bit Windows required.' }
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    $SetupStage = 'private folder path'
+    if (-not $env:LOCALAPPDATA) { throw 'Local application data unavailable.' }
     $install = Join-Path $env:LOCALAPPDATA 'LumiFlowOn\MT5Beta'
-    New-Item -ItemType Directory -Path $install -Force | Out-Null
+    $SetupStage = 'private folder creation'
+    if (-not (Test-Path -LiteralPath $install)) {
+        New-Item -ItemType Directory -Path $install | Out-Null
+    }
+    if (-not (Get-Item -LiteralPath $install).PSIsContainer) { throw 'Private path is not a directory.' }
+    $SetupStage = 'private folder permissions'
     Protect-PrivateDirectory $install
     $SetupStage = 'private Beta configuration'
     $destination = Join-Path $install 'connector.json'
@@ -177,7 +190,10 @@ try {
     & $runtime -I (Join-Path $install 'beta_start.py') --config $destination
     if ($LASTEXITCODE -ne 0) { throw 'Bridge startup failed.' }
 } catch {
-    # Do not echo $_ or configuration values: they can contain private credentials.
+    # Only static metadata is safe: exception messages may contain private credentials.
+    $safeType = $_.Exception.GetType().Name
+    $safeLine = $_.InvocationInfo.ScriptLineNumber
+    Write-Host ("Diagnostic: " + $safeType + "; installer line " + $safeLine + "; PowerShell " + $PSVersionTable.PSVersion.ToString()) -ForegroundColor Red
     Write-Host ("Setup stopped safely at: " + $SetupStage + ". Check that step in the setup guide. No password/token was printed.") -ForegroundColor Red
     exit 1
 }
