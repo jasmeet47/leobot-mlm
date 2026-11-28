@@ -1,5 +1,7 @@
 # LumiFlowOn MT5 read-only bridge — Beta setup
 
+For the checked, pinned Windows installer command, see [MT5_WINDOWS_ONE_COMMAND.md](MT5_WINDOWS_ONE_COMMAND.md). The private Beta provisioning file and genuine investor credentials are still required.
+
 ## Scope and approval boundary
 
 Prepared on `feature/mt5-readonly-bridge-20261128`. The owner subsequently approved deployment to Beta and Production with display OFF; see [current deployment status](MT5_DEPLOYMENT_STATUS.md). No activation, purchase or real broker connection has been performed. Windows/investor acceptance and display activation still need owner-supervised setup. The existing Demo service/database must not be targeted.
