@@ -12,6 +12,7 @@ use App\Services\StakingPrincipalService;
 use App\Services\StakingProfitService;
 use App\Services\StakingReconciliationService;
 use App\Services\VerifiedDepositService;
+use Carbon\CarbonImmutable;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\DatabaseTruncation;
@@ -52,6 +53,42 @@ final class AdminFundingWalletTest extends TestCase
         MagicSplitPolicy::activate($admin);
 
         return [$admin, $member];
+    }
+
+    public function test_single_click_weekly_profit_can_follow_a_prior_paid_week_and_retry_without_duplicate_credits(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-11-16 12:00:00', 'Asia/Kolkata'));
+        [$admin, $member] = $this->fixture();
+        DB::table('generation_pool_settings')->where('id', 1)->update(['generation_enabled' => false]);
+        DB::table('generation_qualification_settings')->where('unlock_through_level', 1)->update(['required_business' => '0']);
+        $child = User::factory()->create(['role' => 'member', 'status' => 'active', 'sponsor_user_id' => $member->id]);
+        Funding::topUp($admin, '100', 'WEEKLY-PROFIT-REGRESSION', true);
+        Funding::activate($admin, $member->id, '50', (string) Str::uuid());
+        Funding::activate($admin, $child->id, '50', (string) Str::uuid());
+        $this->travelTo(CarbonImmutable::parse('2026-11-21 12:00:00', 'Asia/Kolkata'));
+        $first = ['amount' => '14', 'period' => 'weekly', 'period_date' => '16/11/2026', 'period_end_date' => '20/11/2026', 'submission_token' => (string) Str::uuid(), 'realized_profit_confirmed' => '1', 'action' => 'share'];
+        $this->actingAs($admin)->post(route('admin.income-distribution.submit'), $first)->assertSessionHasNoErrors();
+        $pool = DB::table('generation_pool_accounts')->where('id', 1)->first();
+        $this->assertTrue(bccomp((string) $pool->total_paid, '0', 8) > 0);
+        $this->travelTo(CarbonImmutable::parse('2026-11-28 12:00:00', 'Asia/Kolkata'));
+        $second = array_replace($first, ['amount' => '17.55', 'period_date' => '23/11/2026', 'period_end_date' => '27/11/2026', 'submission_token' => (string) Str::uuid()]);
+        $before = DB::table('financial_ledger')->count();
+        DB::table('generation_pool_accounts')->where('id', 1)->update(['balance' => bcadd((string) $pool->balance, '0.01', 8)]);
+        $this->post(route('admin.income-distribution.submit'), $second)->assertSessionHasErrors('distribution');
+        $this->assertSame($before, DB::table('financial_ledger')->count());
+        DB::table('generation_pool_accounts')->where('id', 1)->update(['balance' => $pool->balance]);
+        $this->post(route('admin.income-distribution.submit'), $second)->assertSessionHasNoErrors()->assertSessionHas('status');
+        $after = DB::table('financial_ledger')->count();
+        $this->post(route('admin.income-distribution.submit'), $second)->assertSessionHasNoErrors();
+        $this->assertSame($after, DB::table('financial_ledger')->count());
+        $this->assertDatabaseCount('staking_profit_statements', 2);
+        $this->assertDatabaseCount('income_distribution_requests', 2);
+        $this->assertDatabaseCount('magic_equal_settlement_runs', 2);
+        $this->assertTrue(bccomp((string) DB::table('magic_income_entitlements')->sum('paid_amount'), '0', 8) > 0);
+        $this->assertSame('20.50750000', (string) DB::table('self_income_settlements')->sum('amount'));
+        $this->get(route('admin.staking.profit.index'))->assertRedirect(route('admin.income-distribution'));
+        $this->get(route('admin.income-distribution'))->assertOk()->assertSee('name="action" value="share"', false)->assertDontSee('Save for Later');
+        $this->assertTrue(StakingReconciliationService::inspect()['accounting_passed']);
     }
 
     public function test_reference_free_funding_is_audited_and_submission_retries_do_not_credit_twice(): void

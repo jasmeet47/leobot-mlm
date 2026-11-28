@@ -408,8 +408,7 @@ final class GenerationAllocationService
         ), (string) $pool->payable_balance, 8);
         if (bccomp($reconciled, (string) $pool->balance, 8) !== 0
             || bccomp(bcsub((string) $pool->total_funded,
-                (string) $pool->total_paid, 8), (string) $pool->balance, 8) !== 0
-            || bccomp((string) $pool->total_paid, '0', 8) !== 0) {
+                (string) $pool->total_paid, 8), (string) $pool->balance, 8) !== 0) {
             throw new RuntimeException('Pool reserve accounting is inconsistent.');
         }
     }
