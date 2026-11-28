@@ -9,12 +9,14 @@ use Illuminate\Database\QueryException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\View\View;
 
 final class StakingProfitController extends Controller
 {
-    public function index(): RedirectResponse
+    public function index(): View
     {
-        return redirect()->route('admin.income-distribution');
+        return view('admin.staking-profit', ['statements' => DB::table('staking_profit_statements')->orderByDesc('id')->paginate(20),
+            'reviewerGrants' => DB::table('trading_profit_reviewers as r')->join('users as u', 'u.id', '=', 'r.user_id')->get(['u.username', 'r.enabled'])]);
     }
 
     public function store(Request $request): RedirectResponse

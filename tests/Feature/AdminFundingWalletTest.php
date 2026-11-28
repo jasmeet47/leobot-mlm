@@ -86,7 +86,7 @@ final class AdminFundingWalletTest extends TestCase
         $this->assertDatabaseCount('magic_equal_settlement_runs', 2);
         $this->assertTrue(bccomp((string) DB::table('magic_income_entitlements')->sum('paid_amount'), '0', 8) > 0);
         $this->assertSame('20.50750000', (string) DB::table('self_income_settlements')->sum('amount'));
-        $this->get(route('admin.staking.profit.index'))->assertRedirect(route('admin.income-distribution'));
+        $this->get(route('admin.staking.profit.index'))->assertOk();
         $this->get(route('admin.income-distribution'))->assertOk()->assertSee('name="action" value="share"', false)->assertDontSee('Save for Later');
         $this->assertTrue(StakingReconciliationService::inspect()['accounting_passed']);
     }
