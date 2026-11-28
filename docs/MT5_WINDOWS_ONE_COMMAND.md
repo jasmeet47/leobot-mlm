@@ -14,11 +14,11 @@ Install the broker's official, signed 64-bit MT5 terminal if it is not installed
 Do not run as Administrator. The command verifies the installer checksum before execution. ExecutionPolicy Bypass applies only to the new PowerShell process; it does not call Set-ExecutionPolicy or change a machine-wide policy. Organizational application-control/GPO restrictions are not bypassed; ask the Windows owner/IT for an approved deployment if those restrictions block it.
 
 ```powershell
-& { $ErrorActionPreference='Stop'; [Net.ServicePointManager]::SecurityProtocol=[Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12; $r='b1364c860f0e05125e281c39cbed2581cbf41370'; $f=Join-Path $env:TEMP ('LumiFlowOn-MT5-'+[guid]::NewGuid().ToString()+'.ps1'); try { Invoke-WebRequest -UseBasicParsing -Uri "https://raw.githubusercontent.com/jasmeet47/leobot-mlm/$r/bridge/mt5/Setup-Mt5Beta.ps1" -OutFile $f -MaximumRedirection 0; if((Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash -ne '172e156bb9f1417e47085b396dea615542119f6fc8eb0b0aa0857a05b78bc0f9'){throw 'Installer checksum mismatch'}; & powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File $f -SourceRevision $r; if($LASTEXITCODE -ne 0){throw 'Beta setup stopped; check the safe step message'} } finally { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue } }
+& { $ErrorActionPreference='Stop'; [Net.ServicePointManager]::SecurityProtocol=[Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12; $r='379e70b747725a695add47ea6380b2357587629b'; $f=Join-Path $env:TEMP ('LumiFlowOn-MT5-'+[guid]::NewGuid().ToString()+'.ps1'); try { Invoke-WebRequest -UseBasicParsing -Uri "https://raw.githubusercontent.com/jasmeet47/leobot-mlm/$r/bridge/mt5/Setup-Mt5Beta.ps1" -OutFile $f -MaximumRedirection 0; if((Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash -ne '6dd30a17d069b00627e8ae36442fa15885e01101501d7f11cacccd5f09a0d16d'){throw 'Installer checksum mismatch'}; & powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File $f -SourceRevision $r; if($LASTEXITCODE -ne 0){throw 'Beta setup stopped; check the safe step message'} } finally { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue } }
 ```
 
-Immutable source commit: `b1364c860f0e05125e281c39cbed2581cbf41370`.
-Installer SHA256: `172e156bb9f1417e47085b396dea615542119f6fc8eb0b0aa0857a05b78bc0f9`.
+Immutable source commit: `379e70b747725a695add47ea6380b2357587629b`.
+Installer SHA256: `6dd30a17d069b00627e8ae36442fa15885e01101501d7f11cacccd5f09a0d16d`.
 
 The script opens a private-file picker if no saved config exists. Select the authorized Beta connector JSON, **never a Production config**. It rejects any other origin or extra credential fields. Its private destination is `%LOCALAPPDATA%\LumiFlowOn\MT5Beta`, protected by Windows ACLs for the current user and SYSTEM. The imported source JSON is also protected; no token is printed.
 
@@ -49,3 +49,5 @@ Keep Windows date/time automatic. Signed requests reject excessive clock skew. T
 - 8 Python tests passed: existing collection/read-only checks, deposit exclusion, redacted retry logs, Beta-only origin, safe heartbeat/snapshot messages, allowed endpoint list and the actual shipped payload checksums.
 - The immutable public installer download and digest are checked before delivery.
 - No installer was executed on the owner's Windows PC, no real SDK/broker login was performed, no connector secret was generated or exposed, and no server display setting was changed by this task. Actual Windows ACL/winget/terminal execution and broker acceptance must be tested on that PC.
+
+Windows preflight now separates platform, folder creation and permissions failures. Existing ownership is preserved while restricting access to the current user and SYSTEM. If setup fails, report only the safe stage, exception type and installer line. Do not share connector JSON. Windows runtime verification remains pending until run on the owner PC.
