@@ -3,16 +3,20 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Services\Mt5BetaAccess;
 use App\Services\Mt5LiveService as Mt5;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 final class Mt5LiveController extends Controller
 {
@@ -31,7 +35,54 @@ final class Mt5LiveController extends Controller
 
     public function index(): View
     {
-        return view('admin.mt5-live', ['accounts' => $this->accounts(), 'settings' => DB::table('mt5_display_settings')->where('id', 1)->first(), 'fields' => Mt5::allFields()]);
+        $accounts = $this->accounts();
+        $betaDownloadAllowed = app(Mt5BetaAccess::class)->allowed();
+        $downloadKeys = [];
+        if ($betaDownloadAllowed) {
+            foreach ($accounts as $account) {
+                $key = (string) Str::uuid();
+                request()->session()->put('mt5_beta_download_'.$account->id, $key);
+                $downloadKeys[$account->id] = $key;
+            }
+        }
+
+        return view('admin.mt5-live', ['betaDownloadAllowed' => $betaDownloadAllowed, 'downloadKeys' => $downloadKeys, 'accounts' => $accounts, 'settings' => DB::table('mt5_display_settings')->where('id', 1)->first(), 'fields' => Mt5::allFields()]);
+    }
+
+    public function downloadBetaConnector(Request $request, int $id): StreamedResponse
+    {
+        abort_unless(app(Mt5BetaAccess::class)->allowed(), 404);
+        $data = $request->validate(['replace_connector_confirmed' => 'accepted', 'download_key' => 'required|uuid']);
+        abort_unless(DB::table('mt5_accounts')->where('id', $id)->exists(), 404);
+        $expected = $request->session()->pull('mt5_beta_download_'.$id);
+        abort_unless(is_string($expected) && hash_equals($expected, $data['download_key']), 409, 'Reload the MT5 page before downloading again.');
+        $directory = sys_get_temp_dir().'/lumiflowon-mt5-'.bin2hex(random_bytes(16));
+        abort_unless(mkdir($directory, 0700), 503);
+        $file = $directory.'/connector.json';
+        $cleanup = static function () use ($file, $directory): void {
+            if (is_file($file)) {
+                @unlink($file);
+            }
+            if (is_dir($directory)) {
+                @rmdir($directory);
+            }
+        };
+        register_shutdown_function($cleanup);
+        try {
+            $result = Artisan::call('mt5:provision', ['account' => $id, '--owner-id' => $request->user()->id, '--output' => $file]);
+            abort_unless($result === 0 && is_file($file), 503, 'Private Beta provisioning failed. Reload before retrying.');
+        } catch (\Throwable $error) {
+            $cleanup();
+            throw $error;
+        }
+
+        return response()->streamDownload(static function () use ($file, $cleanup): void {
+            try {
+                readfile($file);
+            } finally {
+                $cleanup();
+            }
+        }, 'LumiFlowOn-MT5-Beta-connector.json', ['Content-Type' => 'application/octet-stream', 'Cache-Control' => 'private, no-store, max-age=0', 'Pragma' => 'no-cache', 'X-Content-Type-Options' => 'nosniff', 'Referrer-Policy' => 'no-referrer', 'X-Frame-Options' => 'DENY']);
     }
 
     public function status(): JsonResponse

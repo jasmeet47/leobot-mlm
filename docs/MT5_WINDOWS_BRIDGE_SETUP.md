@@ -28,6 +28,8 @@ The existing Render Linux PHP 8.3/Apache service cannot run the Windows MetaTrad
 
 ## Private connector provisioning (no token in HTML)
 
+**Beta Admin download is now available:** follow [MT5_BETA_PRIVATE_CONNECTOR_DOWNLOAD.md](MT5_BETA_PRIVATE_CONNECTOR_DOWNLOAD.md). This uses the same owner-authorized CLI implementation behind an authenticated, single-use attachment download. The CLI procedure below remains the server-side alternative.
+
 On the authorized Beta shell, or an owner-controlled Laravel checkout securely configured for **only the Beta database with the same Beta APP_KEY**, run:
 
 ```bash

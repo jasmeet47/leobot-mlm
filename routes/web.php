@@ -455,6 +455,7 @@ Route::middleware(['auth', 'account.not_blocked', 'admin'])->prefix('admin/mt5-l
     Route::post('/accounts', [Mt5LiveController::class, 'save'])->middleware('throttle:20,1,mt5-admin')->name('admin.mt5-live.create');
     Route::post('/accounts/{id}', [Mt5LiveController::class, 'save'])->whereNumber('id')->middleware('throttle:20,1,mt5-admin')->name('admin.mt5-live.save');
     Route::post('/accounts/{id}/control', [Mt5LiveController::class, 'control'])->whereNumber('id')->middleware('throttle:20,1,mt5-admin')->name('admin.mt5-live.control');
+    Route::post('/accounts/{id}/beta-connector', [Mt5LiveController::class, 'downloadBetaConnector'])->whereNumber('id')->middleware('throttle:3,1,mt5-beta-download')->block(10, 10)->name('admin.mt5-live.beta-download');
     Route::post('/display', [Mt5LiveController::class, 'select'])->middleware('throttle:20,1,mt5-admin')->name('admin.mt5-live.select');
 });
 Route::get('/mt5-live', function (Request $request) {
