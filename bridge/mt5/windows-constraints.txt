@@ -1,0 +1,2 @@
+# Official PyPI Windows cp313/cp312/cp311 wheels verified when preparing this installer.
+MetaTrader5==5.0.6231
