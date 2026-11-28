@@ -14,11 +14,11 @@ Install the broker's official, signed 64-bit MT5 terminal if it is not installed
 Do not run as Administrator. The command verifies the installer checksum before execution. ExecutionPolicy Bypass applies only to the new PowerShell process; it does not call Set-ExecutionPolicy or change a machine-wide policy. Organizational application-control/GPO restrictions are not bypassed; ask the Windows owner/IT for an approved deployment if those restrictions block it.
 
 ```powershell
-& { $ErrorActionPreference='Stop'; [Net.ServicePointManager]::SecurityProtocol=[Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12; $r='379e70b747725a695add47ea6380b2357587629b'; $f=Join-Path $env:TEMP ('LumiFlowOn-MT5-'+[guid]::NewGuid().ToString()+'.ps1'); try { Invoke-WebRequest -UseBasicParsing -Uri "https://raw.githubusercontent.com/jasmeet47/leobot-mlm/$r/bridge/mt5/Setup-Mt5Beta.ps1" -OutFile $f -MaximumRedirection 0; if((Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash -ne '6dd30a17d069b00627e8ae36442fa15885e01101501d7f11cacccd5f09a0d16d'){throw 'Installer checksum mismatch'}; & powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File $f -SourceRevision $r; if($LASTEXITCODE -ne 0){throw 'Beta setup stopped; check the safe step message'} } finally { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue } }
+& { $ErrorActionPreference='Stop'; [Net.ServicePointManager]::SecurityProtocol=[Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12; $r='b25a5f62a8b5c48f9ea3c7172452c6633c3b99c3'; $f=Join-Path $env:TEMP ('LumiFlowOn-MT5-'+[guid]::NewGuid().ToString()+'.ps1'); try { Invoke-WebRequest -UseBasicParsing -Uri "https://raw.githubusercontent.com/jasmeet47/leobot-mlm/$r/bridge/mt5/Setup-Mt5Beta.ps1" -OutFile $f -MaximumRedirection 0; if((Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash -ne 'ef9b63a638dccfb7fc35524b90b47e1642b6f98e64e826fd59ee211352e92702'){throw 'Installer checksum mismatch'}; & powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File $f -SourceRevision $r; if($LASTEXITCODE -ne 0){throw 'Beta setup stopped; check the safe step message'} } finally { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue } }
 ```
 
-Immutable source commit: `379e70b747725a695add47ea6380b2357587629b`.
-Installer SHA256: `6dd30a17d069b00627e8ae36442fa15885e01101501d7f11cacccd5f09a0d16d`.
+Immutable source commit: `b25a5f62a8b5c48f9ea3c7172452c6633c3b99c3`.
+Installer SHA256: `ef9b63a638dccfb7fc35524b90b47e1642b6f98e64e826fd59ee211352e92702`.
 
 The script opens a private-file picker if no saved config exists. Select the authorized Beta connector JSON, **never a Production config**. It rejects any other origin or extra credential fields. Its private destination is `%LOCALAPPDATA%\LumiFlowOn\MT5Beta`, protected by Windows ACLs for the current user and SYSTEM. The imported source JSON is also protected; no token is printed.
 
@@ -51,3 +51,5 @@ Keep Windows date/time automatic. Signed requests reject excessive clock skew. T
 - No installer was executed on the owner's Windows PC, no real SDK/broker login was performed, no connector secret was generated or exposed, and no server display setting was changed by this task. Actual Windows ACL/winget/terminal execution and broker acceptance must be tested on that PC.
 
 Windows preflight now separates platform, folder creation and permissions failures. Existing ownership is preserved while restricting access to the current user and SYSTEM. If setup fails, report only the safe stage, exception type and installer line. Do not share connector JSON. Windows runtime verification remains pending until run on the owner PC.
+
+PrivilegeNotHeldException at private folder permissions: the installer now uses a fresh access-only security descriptor and the Windows .NET SetAccessControl method, avoiding PowerShell Set-Acl owner/group persistence. Current-user and SYSTEM-only access remains enforced; do not disable ACL protection or run elevated as a workaround. Reuse the existing authorized Beta JSON. Actual Windows runtime verification is still required.
