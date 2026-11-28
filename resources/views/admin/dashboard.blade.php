@@ -473,7 +473,7 @@ $quickLinkUrl = trim((string) ($enabledDashboardLinks->get($platform)->url ?? ''
     @endphp
 
     <p>Display: <strong>{{ $mt5Enabled ? 'ON' : 'OFF' }}</strong></p>
-    <p>Live connection: Not configured</p>
+    <p>Read-only Windows bridge; display data stays separate from financial operations.</p>
 
     <form method="POST" action="{{ route('admin.mt5.toggle') }}">
         @csrf
@@ -481,7 +481,7 @@ $quickLinkUrl = trim((string) ($enabledDashboardLinks->get($platform)->url ?? ''
         <button type="submit">{{ $mt5Enabled ? 'Turn OFF MT5 Display' : 'Turn ON MT5 Display' }}</button>
     </form>
 
-    <p><a href="{{ route('admin.mt5.view') }}">View MT5 Status (JSON)</a></p>
+    <p><a href="{{ route('admin.mt5-live') }}">MT5 Live Trading Display — Manage Accounts</a></p>
 </section>
 
 </div></body></html>

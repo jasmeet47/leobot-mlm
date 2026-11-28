@@ -437,9 +437,9 @@ $dashboardLinks = \Illuminate\Support\Facades\Schema::hasTable('dashboard_quick_
 @if(\Illuminate\Support\Facades\Schema::hasTable('mt5_display_settings') && (bool) \Illuminate\Support\Facades\DB::table('mt5_display_settings')->where('id', 1)->value('enabled'))
 <section style="margin:20px 0;padding:20px;border:1px solid #64748b;border-radius:12px">
     <h2>MT5 Live Trading</h2>
-<p>MT5 Live Connection: Awaiting verified connection</p>
+<p>Open the display for the selected read-only account’s current connection and sync status.</p>
         <p>Balance, Equity, Profit/Loss and Trades will appear only after a verified read-only feed is connected.</p>
-        <p><a href="{{ route('member.mt5.view') }}">View MT5 Status</a></p>
+        <p><a href="{{ route('mt5-live') }}">Open MT5 Trading Display</a></p>
 </section>
 @endif
 <section class="lb-quick-links" style="margin:20px 0;padding:20px;border:1px solid #64748b;border-radius:12px">

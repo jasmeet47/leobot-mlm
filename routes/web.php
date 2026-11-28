@@ -13,6 +13,7 @@ use App\Http\Controllers\Admin\MemberInvestmentController;
 use App\Http\Controllers\Admin\MemberManagementController;
 use App\Http\Controllers\Admin\MemberOperationsController;
 use App\Http\Controllers\Admin\MemberRetirementController;
+use App\Http\Controllers\Admin\Mt5LiveController;
 use App\Http\Controllers\Admin\PasswordOtpSettingsController;
 use App\Http\Controllers\Admin\ReferralPrivacyController;
 use App\Http\Controllers\Admin\StakingProfitController;
@@ -35,6 +36,7 @@ use App\Http\Controllers\SupportMessageController;
 use App\Http\Middleware\EnsureMemberPin;
 use App\Http\Middleware\MeasureLoginRequest;
 use App\Services\MemberPaymentSecurity;
+use App\Services\Mt5LiveService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
@@ -446,3 +448,20 @@ Route::middleware(['auth', 'account.not_blocked', 'admin'])->group(function (): 
     Route::post('/admin/income-distribution/{id}/reserve', [IncomeDistributionController::class, 'reserve'])->whereNumber('id')->middleware('throttle:5,1')->name('admin.income-distribution.reserve');
     Route::post('/admin/income-distribution/{id}/pay', [IncomeDistributionController::class, 'distribute'])->whereNumber('id')->middleware('throttle:5,1')->name('admin.income-distribution.pay');
 });
+
+Route::middleware(['auth', 'account.not_blocked', 'admin'])->prefix('admin/mt5-live')->group(function (): void {
+    Route::get('/', [Mt5LiveController::class, 'index'])->name('admin.mt5-live');
+    Route::get('/status', [Mt5LiveController::class, 'status'])->middleware('throttle:60,1,mt5-admin-status')->name('admin.mt5-live.status');
+    Route::post('/accounts', [Mt5LiveController::class, 'save'])->middleware('throttle:20,1,mt5-admin')->name('admin.mt5-live.create');
+    Route::post('/accounts/{id}', [Mt5LiveController::class, 'save'])->whereNumber('id')->middleware('throttle:20,1,mt5-admin')->name('admin.mt5-live.save');
+    Route::post('/accounts/{id}/control', [Mt5LiveController::class, 'control'])->whereNumber('id')->middleware('throttle:20,1,mt5-admin')->name('admin.mt5-live.control');
+    Route::post('/display', [Mt5LiveController::class, 'select'])->middleware('throttle:20,1,mt5-admin')->name('admin.mt5-live.select');
+});
+Route::get('/mt5-live', function (Request $request) {
+    Mt5LiveService::display($request);
+
+    return response()->view('mt5-live')->header('Cache-Control', 'no-store, private');
+})->middleware('throttle:120,1,mt5-display')->name('mt5-live');
+Route::get('/mt5-live/data', function (Request $request) {
+    return response()->json(Mt5LiveService::display($request))->header('Cache-Control', 'no-store, private');
+})->middleware('throttle:120,1,mt5-display')->name('mt5-live.data');

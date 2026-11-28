@@ -2,9 +2,10 @@
 
 namespace App\Http\Controllers;
 
-use Illuminate\Http\Request;
+use App\Services\Mt5LiveService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
@@ -25,7 +26,7 @@ final class Mt5DisplayController extends Controller
 
         abort_unless(
             $user
-            && !$user->is_blocked
+            && ! $user->is_blocked
             && $user->status === 'active'
             && in_array($user->role, ['admin', 'super_admin'], true),
             403
@@ -72,7 +73,7 @@ final class Mt5DisplayController extends Controller
 
         $new = (bool) $data['enabled'];
 
-        $old = DB::transaction(function () use ($new) {
+        $old = DB::transaction(function () use ($new, $request) {
             $row = DB::table('mt5_display_settings')
                 ->where('id', 1)
                 ->lockForUpdate()
@@ -86,6 +87,8 @@ final class Mt5DisplayController extends Controller
                     'enabled' => $new,
                     'updated_at' => now(),
                 ]);
+
+            Mt5LiveService::audit($request->user()->id, null, $new ? 'display_enabled' : 'display_disabled');
 
             return (bool) $row->enabled;
         });

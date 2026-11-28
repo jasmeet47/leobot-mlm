@@ -1,12 +1,13 @@
 <?php
 
+use App\Http\Controllers\Auth\DashboardController;
+use App\Http\Controllers\Auth\LoginController;
+use App\Http\Controllers\Auth\RegisterController;
+use App\Http\Controllers\Mt5BridgeController;
+use App\Http\Middleware\AuthenticateMt5Bridge;
+use App\Http\Middleware\EnsureMemberPin;
 use Illuminate\Support\Facades\Route;
 use Laravel\Sanctum\Http\Middleware\CheckAbilities;
-
-use App\Http\Controllers\Auth\RegisterController;
-use App\Http\Controllers\Auth\LoginController;
-use App\Http\Controllers\Auth\DashboardController;
-use App\Http\Middleware\EnsureMemberPin;
 
 /*
 |--------------------------------------------------------------------------
@@ -45,7 +46,7 @@ Route::middleware(['auth:sanctum', 'account.not_blocked'])->group(function () {
         DashboardController::class,
         'getCounters',
     ])->middleware([
-        CheckAbilities::class . ':member:read',
+        CheckAbilities::class.':member:read',
         EnsureMemberPin::class,
     ]);
 
@@ -67,3 +68,9 @@ Route::middleware(['auth:sanctum', 'account.not_blocked'])->group(function () {
 | - Automated security tests
 |--------------------------------------------------------------------------
 */
+
+Route::prefix('mt5-bridge')->middleware(['throttle:120,1,mt5-bridge', AuthenticateMt5Bridge::class])->group(function (): void {
+    Route::post('/control', [Mt5BridgeController::class, 'control']);
+    Route::post('/snapshot', [Mt5BridgeController::class, 'snapshot']);
+    Route::post('/failure', [Mt5BridgeController::class, 'failure']);
+});
