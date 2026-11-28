@@ -15,6 +15,7 @@ use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -26,6 +27,7 @@ final class Mt5LiveController extends Controller
         $accounts = DB::table('mt5_accounts')->orderBy('id')->get(['id', 'display_name', 'broker_server', 'visibility', 'refresh_seconds', 'display_fields', 'desired_connected', 'last_synced_at', 'last_seen_at', 'last_error', 'read_only_verified_at', 'test_status', 'test_requested_at']);
         foreach ($accounts as $account) {
             $account->connection_status = Mt5::status($account);
+            $account->can_connect = Mt5::canConnect($account);
             $account->test_status = $account->test_status === 'pending' && $account->test_requested_at && CarbonImmutable::parse($account->test_requested_at)->lt(now()->subMinutes(2)) ? 'timed_out' : $account->test_status;
             $account->fields = json_decode($account->display_fields, true);
         }
@@ -87,7 +89,7 @@ final class Mt5LiveController extends Controller
 
     public function status(): JsonResponse
     {
-        return response()->json(['accounts' => $this->accounts()->map(fn ($account) => ['id' => $account->id, 'status' => $account->connection_status, 'test_status' => $account->test_status, 'last_synced_at' => $account->last_synced_at, 'last_seen_at' => $account->last_seen_at])])->header('Cache-Control', 'no-store, private');
+        return response()->json(['accounts' => $this->accounts()->map(fn ($account) => ['id' => $account->id, 'status' => $account->connection_status, 'can_connect' => $account->can_connect, 'test_status' => $account->test_status, 'last_synced_at' => $account->last_synced_at, 'last_seen_at' => $account->last_seen_at])])->header('Cache-Control', 'no-store, private');
     }
 
     public function save(Request $request, ?int $id = null): RedirectResponse
@@ -129,10 +131,14 @@ final class Mt5LiveController extends Controller
             abort_unless($account, 404);
             $values = ['updated_at' => now()];
             if ($data['action'] === 'test') {
-                abort_unless($account->connector_id, 409, 'Provision the Windows bridge first.');
+                if (! $account->connector_id) {
+                    throw ValidationException::withMessages(['mt5' => 'Provision the Windows bridge first. On Beta, download the private connector JSON from this account card and select it in the Windows installer.'])->redirectTo(route('admin.mt5-live'));
+                }
                 $values += ['test_requested_at' => now(), 'test_status' => 'pending'];
             } elseif ($data['action'] === 'connect') {
-                abort_unless($account->read_only_verified_at && $account->test_status === 'passed' && $account->last_error === null && CarbonImmutable::parse($account->read_only_verified_at)->gt(now()->subMinutes(5)), 409, 'A recent successful read-only test is required.');
+                if (! Mt5::canConnect($account)) {
+                    throw ValidationException::withMessages(['mt5' => 'No verified MT5 connection yet. Keep the Windows bridge running with the current private connector JSON, click Test Connection, wait for Test PASS and a recent successful sync, then click Connect. No connection was enabled.'])->redirectTo(route('admin.mt5-live'));
+                }
                 $values['desired_connected'] = true;
             } else {
                 $values += ['desired_connected' => false, 'test_requested_at' => null, 'test_status' => 'not_tested'];
@@ -141,7 +147,11 @@ final class Mt5LiveController extends Controller
             Mt5::audit($request->user()->id, $id, $data['action']);
         });
 
-        return back()->with('status', 'MT5 control saved. Test Connection waits up to two minutes for the Windows bridge.');
+        return redirect()->route('admin.mt5-live')->with('status', match ($data['action']) {
+            'test' => 'Test requested. Keep the Windows bridge running; wait up to two minutes for Test PASS and a recent successful sync. Requesting a test does not mean the connection passed.',
+            'connect' => 'MT5 connection enabled after a recent read-only test. Only fresh snapshots are shown as connected.',
+            'disconnect' => 'MT5 connector disconnected. No trading positions were modified.',
+        });
     }
 
     public function select(Request $request): RedirectResponse

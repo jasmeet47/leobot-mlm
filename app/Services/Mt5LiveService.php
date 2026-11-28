@@ -25,6 +25,12 @@ final class Mt5LiveService
         DB::table('mt5_admin_audits')->insert(['actor_id' => $actor, 'account_id' => $account, 'action' => $action, 'created_at' => now()]);
     }
 
+    public static function canConnect(object $account): bool
+    {
+        return $account->read_only_verified_at !== null && $account->test_status === 'passed' && $account->last_error === null
+            && CarbonImmutable::parse($account->read_only_verified_at)->gt(now()->subMinutes(5));
+    }
+
     public static function status(object $account): string
     {
         if (! $account->desired_connected || $account->last_error !== null || $account->read_only_verified_at === null) {

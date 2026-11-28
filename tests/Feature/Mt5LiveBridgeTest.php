@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\User;
+use App\Services\Mt5BetaAccess;
 use App\Services\Mt5LiveService;
 use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Support\Facades\Crypt;
@@ -156,7 +157,7 @@ final class Mt5LiveBridgeTest extends TestCase
     {
         $account = $this->account();
         DB::table('mt5_accounts')->where('id', $account->id)->update(['desired_connected' => false]);
-        $this->actingAs($this->admin())->post(route('admin.mt5-live.control', $account->id), ['action' => 'connect'])->assertStatus(409);
+        $this->actingAs($this->admin())->post(route('admin.mt5-live.control', $account->id), ['action' => 'connect'])->assertRedirect(route('admin.mt5-live'))->assertSessionHasErrors('mt5');
         $this->post(route('admin.mt5-live.control', $account->id), ['action' => 'test'])->assertSessionHasNoErrors();
         $this->signed($account, 'snapshot', $this->payload())->assertOk();
         $this->post(route('admin.mt5-live.control', $account->id), ['action' => 'connect'])->assertSessionHasNoErrors();
@@ -247,5 +248,36 @@ final class Mt5LiveBridgeTest extends TestCase
         DB::table('mt5_display_settings')->where('id', 1)->update(['enabled' => true, 'selected_account_id' => $account->id]);
         $data = $this->getJson(route('mt5-live.data'))->assertOk()->json('data');
         $this->assertSame(['positions' => [['symbol' => 'EURUSD', 'direction' => 'buy']]], $data);
+    }
+
+    public function test_unready_controls_return_actionable_feedback_without_enabling_the_connection(): void
+    {
+        $account = $this->account();
+        DB::table('mt5_accounts')->where('id', $account->id)->update(['desired_connected' => false, 'connector_id' => null]);
+        $url = route('admin.mt5-live.control', $account->id);
+        $this->actingAs($this->admin())->post($url, ['action' => 'test'])->assertRedirect(route('admin.mt5-live'))->assertSessionHasErrors('mt5');
+        $this->assertStringContainsString('Provision the Windows bridge first.', session('errors')->first('mt5'));
+        $this->post($url, ['action' => 'connect'])->assertRedirect(route('admin.mt5-live'))->assertSessionHasErrors('mt5');
+        $this->assertStringContainsString('No verified MT5 connection yet.', session('errors')->first('mt5'));
+        $this->get(route('admin.mt5-live'))->assertOk()->assertSee('First start the Windows bridge');
+        $this->assertDatabaseHas('mt5_accounts', ['id' => $account->id, 'desired_connected' => false, 'read_only_verified_at' => null]);
+        $this->assertDatabaseCount('mt5_admin_audits', 0);
+    }
+
+    public function test_only_explicit_trusted_tls_proxy_passes_to_authentication_and_diagnostics_are_beta_only(): void
+    {
+        $server = ['REMOTE_ADDR' => '10.20.30.40', 'HTTP_X_FORWARDED_PROTO' => 'https', 'HTTP_ACCEPT' => 'application/json', 'CONTENT_TYPE' => 'application/json'];
+        $uri = 'http://lumiflowon-beta.onrender.com/api/mt5-bridge/control';
+        $this->call('POST', $uri, [], [], [], $server, '{}')->assertStatus(400)->assertHeaderMissing('X-MT5-Beta-Observed-Peer');
+        config(['mt5.beta_tls_diagnostics' => true]);
+        $this->call('POST', $uri, [], [], [], $server, '{}')->assertStatus(400)->assertHeaderMissing('X-MT5-Beta-Observed-Peer');
+        $gate = \Mockery::mock(new Mt5BetaAccess);
+        $gate->shouldReceive('allowed')->andReturn(true);
+        $this->instance(Mt5BetaAccess::class, $gate);
+        $this->call('POST', $uri, [], [], [], $server, '{}')->assertStatus(400)->assertHeader('X-MT5-Beta-Observed-Peer', '10.20.30.40');
+        config(['mt5.beta_tls_diagnostics' => false, 'mt5.trusted_proxy_cidrs' => ['10.20.30.40/32']]);
+        $this->call('POST', $uri, [], [], [], $server, '{}')->assertUnauthorized()->assertHeaderMissing('X-MT5-Beta-Observed-Peer');
+        $this->call('POST', $uri, [], [], [], array_replace($server, ['REMOTE_ADDR' => '10.20.30.41']), '{}')->assertStatus(400);
+        $this->assertDatabaseCount('mt5_bridge_nonces', 0);
     }
 }
