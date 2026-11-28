@@ -20,34 +20,30 @@ $PayloadHashes = @{
 
 function Protect-PrivateDirectory([string]$Path) {
     if ((Get-Item -LiteralPath $Path).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unsafe directory.' }
-    $security = Get-Acl -LiteralPath $Path
+    $security = New-Object System.Security.AccessControl.DirectorySecurity
     $security.SetAccessRuleProtection($true, $false)
     $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
-    # Preserve the existing owner: setting an owner unnecessarily requires WRITE_OWNER.
-    foreach ($existingRule in @($security.Access)) {
-        [void]$security.RemoveAccessRuleSpecific($existingRule)
-    }
     $inherit = [Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [Security.AccessControl.InheritanceFlags]::ObjectInherit
     foreach ($identity in @($sid, (New-Object Security.Principal.SecurityIdentifier('S-1-5-18')))) {
         $rule = New-Object Security.AccessControl.FileSystemAccessRule($identity, 'FullControl', $inherit, 'None', 'Allow')
         $security.AddAccessRule($rule)
     }
-    Set-Acl -LiteralPath $Path -AclObject $security
+    # Persist only modified access rules. PowerShell Set-Acl can also persist the
+    # owner/group sections from Get-Acl and require an unavailable privilege.
+    (Get-Item -LiteralPath $Path).SetAccessControl($security)
 }
 
 function Protect-PrivateFile([string]$Path) {
     if ((Get-Item -LiteralPath $Path).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unsafe file.' }
-    $security = Get-Acl -LiteralPath $Path
+    $security = New-Object System.Security.AccessControl.FileSecurity
     $security.SetAccessRuleProtection($true, $false)
     $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
-    # Preserve the existing owner: setting an owner unnecessarily requires WRITE_OWNER.
-    foreach ($existingRule in @($security.Access)) {
-        [void]$security.RemoveAccessRuleSpecific($existingRule)
-    }
     foreach ($identity in @($sid, (New-Object Security.Principal.SecurityIdentifier('S-1-5-18')))) {
         $security.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($identity, 'FullControl', 'Allow')))
     }
-    Set-Acl -LiteralPath $Path -AclObject $security
+    # Persist only modified access rules. PowerShell Set-Acl can also persist the
+    # owner/group sections from Get-Acl and require an unavailable privilege.
+    (Get-Item -LiteralPath $Path).SetAccessControl($security)
 }
 
 function Select-PrivateFile([string]$Title, [string]$Filter) {
