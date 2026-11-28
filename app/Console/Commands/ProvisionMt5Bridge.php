@@ -10,16 +10,22 @@ use Illuminate\Support\Str;
 
 final class ProvisionMt5Bridge extends Command
 {
-    protected $signature = 'mt5:provision {account} {--owner-id=} {--output=}';
+    protected $signature = 'mt5:provision {account} {--owner-id=} {--output=} {--production-approved : Explicit owner approval for provisioning the identified Live database}';
 
-    protected $description = 'Write a one-time MT5 bridge credential file outside the web application (local/Beta only)';
+    protected $description = 'Write a one-time MT5 bridge credential file outside the web application (explicit owner approval for Live)';
 
     public function handle(): int
     {
-        if (! app()->environment(['local', 'testing']) && config('app.release_stage') !== 'beta') {
-            $this->error('Provisioning is restricted to local/testing or explicitly configured Beta.');
+        $db = DB::connection();
+        $liveDatabase = $db->getDriverName() === 'pgsql' && preg_match('/\Adpg-db061ugu01pc7390ooig(?:-[a-z0-9]+)?(?:\.[a-z0-9.-]+)?\z/D', (string) $db->getConfig('host')) === 1;
+        $restrictedStage = ! app()->environment(['local', 'testing']) && config('app.release_stage') !== 'beta';
+        if ($liveDatabase || $restrictedStage) {
+            $service = getenv('RENDER_SERVICE_ID');
+            if (! $this->option('production-approved') || ! $liveDatabase || ($service && $service !== 'srv-db05ocad0e5s73a77rb0')) {
+                $this->error('Production provisioning requires explicit owner approval and the identified Live database/service.');
 
-            return self::FAILURE;
+                return self::FAILURE;
+            }
         }
         $owner = DB::table('users')->where('id', $this->option('owner-id'))->whereIn('role', ['admin', 'super_admin'])->where('status', 'active')->where('is_blocked', false)->whereNull('deleted_at')->first();
         $output = (string) $this->option('output');

@@ -32,7 +32,7 @@ On the authorized Beta shell, or an owner-controlled Laravel checkout securely c
 php artisan mt5:provision ACCOUNT_ROW_ID --owner-id=ACTIVE_ADMIN_NUMERIC_ID --output=/secure/private/new-bridge.json
 ```
 
-The destination directory must already exist, be outside the application/public tree and owner-controlled. An existing output file is never overwritten. The command requires local/testing environment or explicit Beta release stage; it refuses a Production-stage application. Its stdout does not contain the token. It writes a new 0600 private JSON file containing only the HTTPS origin, connector UUID, random secret and terminal path. No investor password is stored in that JSON file.
+The destination directory must already exist, be outside the application/public tree and owner-controlled. An existing output file is never overwritten. The command requires local/testing environment or explicit Beta release stage; Production provisioning now requires the explicit `--production-approved` owner-confirmation flag and the exact Live database identity (and the Live service identity when running on Render). The flag alone cannot override a wrong database/service. Do not use it until the owner has approved Production provisioning after Beta investor-session acceptance. Its stdout does not contain the token. It writes a new 0600 private JSON file containing only the HTTPS origin, connector UUID, random secret and terminal path. No investor password is stored in that JSON file.
 
 If Render Free does not offer a shell/job, use the owner-controlled local checkout configured for the isolated Beta database via secure environment settings; do not upgrade/purchase a plan just for provisioning. The owner must have authorized network access to that Beta DB. Never copy Production DB credentials or change the APP_KEY to make this command run.
 
@@ -89,3 +89,7 @@ Laravel authenticates the particular owner-provisioned bridge and validates sign
 Do not roll back or deploy without owner approval. First global OFF and Disconnect. Revert the branch/application version if necessary. The migration's `down()` drops only new MT5 tables and its selected-account column; it destroys MT5-only cache/audit history, so run it only on a disposable Beta database after owner approval. It does not restore a previously enabled legacy toggle.
 
 A real Windows terminal, genuine investor login, trusted proxy settings and a full HTTPS round trip still need an owner-supervised Beta acceptance test. Local tests use disposable records/mocked SDK data explicitly, not an actual trading feed. No paid services were purchased.
+
+## Owner-approved Production provisioning follow-up
+
+After the Beta Windows/investor acceptance test and explicit owner approval to configure a Production bridge, the authorized owner may run the same command on the identified Live service with `--production-approved`. Keep the output outside the application, transfer it privately, and keep global OFF until the owner approves a verified connection. This release does not create any Production token or connect to MT5 automatically. Never change a Production release stage to Beta to bypass the guard.

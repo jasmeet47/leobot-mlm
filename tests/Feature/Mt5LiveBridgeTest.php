@@ -192,6 +192,7 @@ final class Mt5LiveBridgeTest extends TestCase
             $this->app->detectEnvironment(fn () => 'production');
             config(['app.release_stage' => 'production']);
             $this->artisan('mt5:provision', ['account' => $account->id, '--owner-id' => $owner->id, '--output' => $file.'-other'])->assertFailed();
+            $this->artisan('mt5:provision', ['account' => $account->id, '--owner-id' => $owner->id, '--output' => $file.'-other', '--production-approved' => true])->assertFailed();
         } finally {
             $this->app->detectEnvironment(fn () => 'testing');
             if (file_exists($file)) {
