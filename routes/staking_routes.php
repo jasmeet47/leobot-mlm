@@ -3,6 +3,7 @@
 use App\Http\Controllers\Admin\StakingControlController;
 use App\Http\Controllers\Admin\StakingProfitController;
 use App\Http\Controllers\Member\StakingController;
+use App\Http\Controllers\RestakingController;
 use App\Http\Controllers\TradingProfitReviewController;
 use App\Http\Middleware\EnsureMemberPin;
 use Illuminate\Support\Facades\Route;
@@ -22,4 +23,13 @@ Route::middleware(['auth', 'account.not_blocked', 'admin'])->group(function () {
     Route::post('/admin/staking/profit/{id}/reserve-reviewed', [StakingProfitController::class, 'reserve'])->whereNumber('id')->middleware('throttle:5,1')->name('admin.staking.profit.reserve');
     Route::post('/admin/staking/profit/{id}/approve', [StakingProfitController::class, 'approve'])->whereNumber('id')->middleware('throttle:5,1')->name('admin.staking.profit.approve');
     Route::post('/admin/staking/toggle', [StakingControlController::class, 'update'])->middleware('throttle:5,1')->name('admin.staking.toggle');
+});
+
+Route::middleware(['auth', 'account.not_blocked', EnsureMemberPin::class])->group(function () {
+    Route::get('/member/restaking', [RestakingController::class, 'member'])->name('member.restaking');
+    Route::post('/member/restaking', [RestakingController::class, 'store'])->middleware('throttle:5,1')->name('member.restaking.store');
+});
+Route::middleware(['auth', 'account.not_blocked', 'admin'])->group(function () {
+    Route::get('/admin/restaking', [RestakingController::class, 'admin'])->name('admin.restaking');
+    Route::post('/admin/restaking', [RestakingController::class, 'save'])->middleware('throttle:5,1')->name('admin.restaking.save');
 });
