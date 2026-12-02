@@ -4,6 +4,7 @@ use App\Contracts\UsdtChainVerifier;
 use App\Models\User;
 use App\Services\MagicMatrixEnrollmentService;
 use App\Services\ReadOnlyUsdtChainVerifier;
+use App\Services\RestakingService;
 use App\Services\StakingPrincipalService;
 use App\Services\StakingProfitService;
 use App\Services\StakingService;
@@ -21,7 +22,9 @@ config(['leobot.staking_enabled' => true, 'leobot.production_financial_approval'
 echo "ready\n";
 flush();
 try {
-    if (($argv[4] ?? '') === 'magic-enrollment') {
+    if (($argv[4] ?? '') === 'restaking') {
+        $id = RestakingService::create(User::findOrFail((int) $argv[1]), $argv[2], $argv[3]);
+    } elseif (($argv[4] ?? '') === 'magic-enrollment') {
         config(['leobot_magic.magic_matrix_enrollment_enabled' => true]);
         $id = MagicMatrixEnrollmentService::synchronize((int) $argv[1]);
     } elseif (($argv[4] ?? '') === 'principal') {

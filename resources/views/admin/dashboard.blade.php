@@ -250,6 +250,7 @@ body{background:#06142a!important;color:var(--lf-text)!important;font-family:Int
   <a href="{{ route('admin.members.index') }}">Members</a>
   <a href="{{ route('admin.magic.index') }}">Magic Matrix</a>
   <a href="{{ route('admin.staking.index') }}">Staking Control</a>
+  <a href="{{ route('admin.restaking') }}">Restaking</a>
 <a href="{{ route('admin.deposit-control.index') }}">Deposit Control</a>
 <a href="{{ route('admin.withdrawals.index') }}">Withdrawals</a>
   <a href="{{ route('admin.deposit-review.index') }}">Deposit Review</a>
