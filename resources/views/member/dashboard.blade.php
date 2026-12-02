@@ -131,6 +131,7 @@ $dashboardLinks = \Illuminate\Support\Facades\Schema::hasTable('dashboard_quick_
     <a class="lb-quick-link" href="{{ route('member.withdrawals.index') }}"><strong>Withdraw</strong></a>
     <a class="lb-quick-link" href="{{ route('member.deposit-transfer.index') }}"><strong>Deposit</strong></a>
     <a class="lb-quick-link" href="{{ route('member.staking.index') }}"><strong>Staking</strong></a>
+    <a class="lb-quick-link" href="{{ route('member.restaking') }}"><strong>Restaking</strong></a>
     <a class="lb-quick-link" href="{{ route('member.deposit-transfer.index') }}"><strong>Fund Transfer</strong></a>
   </div>
 </section>
