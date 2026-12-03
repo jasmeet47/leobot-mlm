@@ -68,3 +68,11 @@ The Draft PR is review-only and targets the unchanged pre-Copy-Trading base bran
 - `tests/Feature/CopyTradingV11Test.php`
 - `tests/Support/CopyTradingFixtures.php`
 - `tests/Support/copy-trading-worker.php`
+
+## GitHub security check blocker
+
+Draft PR #1: https://github.com/jasmeet47/leobot-mlm/pull/1
+
+GitHub Actions run https://github.com/jasmeet47/leobot-mlm/actions/runs/47081857591 failed at **Audit PHP Dependencies** before CI tests ran. Laravel framework 13.40.0 is affected by GHSA-cq3g-fj94-c8p3 (empty array key validation bypass); the first fixed 13.x release is 13.43.0. Local test results above remain actual passes, but CI validation is NOT complete and CODE_REVIEW_READY=NO. SANDBOX_READY=YES applies only to isolated synthetic local tests.
+
+A temporary proposed lockfile updates only laravel/framework to 13.43.0. It has not been applied: AGENTS.md line 27 explicitly requires owner approval for dependency changes. No audit exception or workflow bypass was added. After approval, install the patch, rerun all tests and obtain passing GitHub checks before declaring review readiness.

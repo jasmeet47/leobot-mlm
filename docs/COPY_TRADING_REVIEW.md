@@ -97,3 +97,11 @@ See `COPY_TRADING_TEST_RESULTS.md` for final test counts and responsive captures
 Official native APIs, product-specific scopes/idempotency/exit guarantees, broker-approved trade-only authorization, company partner IDs/referral links/strategy IDs, real IB/ownership records and regulatory permissions have not been supplied or independently verified. No real broker credential, connection, order or fill was used. The only shipping executable adapter is a clearly labelled local/testing simulator; it does not call an MT5 terminal. Real adapters remain unavailable, default Copy Trading remains OFF and default mandatory company IB remains ON.
 
 A real MT5/copier demo bridge, symbol-specific contract/volume specifications, multi-currency conversion, partial fills/closes, SL/TP, broker-native subscription lifecycle, external crash ambiguity, external reconciliation and operational monitoring still require authorized documentation, implementation and actual broker sandbox evidence. USD synthetic metrics and the simulator's 0.01 lot step are not an assertion of broker compatibility. Country approval fields are review records, not verified licenses or a legal opinion. No purchase, paid service, deployment or merge is authorized by this report.
+
+## GitHub security check blocker
+
+Draft PR #1: https://github.com/jasmeet47/leobot-mlm/pull/1
+
+GitHub Actions run https://github.com/jasmeet47/leobot-mlm/actions/runs/47081857591 failed at **Audit PHP Dependencies** before CI tests ran. Laravel framework 13.40.0 is affected by GHSA-cq3g-fj94-c8p3 (empty array key validation bypass); the first fixed 13.x release is 13.43.0. Local test results above remain actual passes, but CI validation is NOT complete and CODE_REVIEW_READY=NO. SANDBOX_READY=YES applies only to isolated synthetic local tests.
+
+A temporary proposed lockfile updates only laravel/framework to 13.43.0. It has not been applied: AGENTS.md line 27 explicitly requires owner approval for dependency changes. No audit exception or workflow bypass was added. After approval, install the patch, rerun all tests and obtain passing GitHub checks before declaring review readiness.
