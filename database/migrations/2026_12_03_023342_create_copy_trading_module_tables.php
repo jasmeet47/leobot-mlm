@@ -117,6 +117,9 @@ return new class extends Migration
         Schema::create('copy_operations', function (Blueprint $t): void {
             $t->id();
             $t->foreignId('subscription_id')->constrained('copy_subscriptions');
+            $t->foreignId('master_id')->constrained('copy_masters');
+            $t->foreignId('consent_id')->nullable()->constrained('copy_consents');
+            $t->boolean('entry_cancelled')->default(false);
             $t->string('external_key', 100);
             $t->string('payload_hash', 64);
             $t->json('payload');
@@ -125,11 +128,12 @@ return new class extends Migration
             $t->unsignedInteger('attempts')->default(0);
             $t->string('last_error', 50)->nullable();
             $t->timestamps();
-            $t->unique(['subscription_id', 'external_key']);
+            $t->unique(['subscription_id', 'master_id', 'external_key'], 'copy_operation_source_event_unique');
         });
         Schema::create('copy_positions', function (Blueprint $t): void {
             $t->id();
             $t->foreignId('subscription_id')->constrained('copy_subscriptions');
+            $t->foreignId('master_id')->constrained('copy_masters');
             $t->foreignId('open_operation_id')->unique()->constrained('copy_operations');
             $t->string('master_position_key', 100);
             $t->string('broker_reference', 100)->unique();
@@ -138,7 +142,7 @@ return new class extends Migration
             $t->decimal('lot', 16, 8);
             $t->string('status', 12)->default('open');
             $t->timestamps();
-            $t->unique(['subscription_id', 'master_position_key']);
+            $t->unique(['subscription_id', 'master_id', 'master_position_key'], 'copy_position_source_key_unique');
         });
         Schema::create('copy_sandbox_orders', function (Blueprint $t): void {
             $t->id();

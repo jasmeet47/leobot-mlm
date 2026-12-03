@@ -1,4 +1,4 @@
-# Multi-Broker Copy Trading — isolated review module
+# Multi-Broker Copy Trading — V1.1 final review / isolated sandbox
 
 Scope: `review/multi-broker-copy-trading-20261203`. No deployment, merge, Demo access, Production configuration change, broker request or live database operation was performed. Only the physically guarded local PostgreSQL database `127.0.0.1:5433/leobot_financial_disposable` was used for migrations/tests.
 
@@ -10,6 +10,22 @@ Scope: `review/multi-broker-copy-trading-20261203`. No deployment, merge, Demo a
 - Existing queue infrastructure is Laravel's database queue by default. New jobs use the separate `copy-trading` queue; no worker or scheduler was activated on any server.
 - Existing staking, deposits, withdrawals, wallet ledger, generation, Magic, restaking, referral mapping and all profit split policies remain unchanged. New production code writes only module-prefixed `copy_*` tables; it does not import financial settlement/wallet services.
 - Existing dashboard/navigation edits add only Copy Trading links/cards. Test baseline changes preserve new default settings/broker rows across disposable-database truncation.
+
+## V1.1 review findings and verified fixes
+
+Starting point: `c77db9c`. Five new tests failed against that starting code: stale queued entry after Member Stop/restart; stale queued entry after Global OFF/ON; ignored account intent on activation; close-before-open delivery; and missing saved master/mode selections. Cross-member ownership checks already existed; the account-intent fix adds consistency between the displayed account, subscription and consent rather than claiming a pre-existing cross-member authorization bypass.
+
+- Member subscriptions are keyed by their actual account ID. Account cards, dashboard anchors, strategy selections, lot modes and consent targets are checked using deliberately different account/subscription IDs and foreign-member records. Consent requires an explicit matching account ID. Country comes from that account's independently reviewed record; expired verification is displayed as expired and cannot enable the activation button.
+- Open operations capture their source master and exact consent. Operation and position deduplication is scoped to subscription **and master**, so a new master cannot collide with an old master's reused signal/position identifiers.
+- Global OFF, emergency pause, member pause/stop, broker/master policy changes and evidence re-review durably cancel pending entry submission. Re-enabling/restarting cannot replay an old queued entry. A 60-second entry-signal TTL rejects delayed entry work even when a fresh heartbeat arrives later.
+- Cancellation does not discard unknown fill state. Workers read back prior sandbox results before deciding whether an entry may be submitted. Reconciliation-only can record an earlier acknowledged result, but never submit an entry. Absent cancelled sandbox entries become blocked. Strategy/risk changes wait for unresolved entries to be reconciled.
+- A close arriving ahead of the open worker cancels the pending open. If an earlier simulated open acknowledgement was lost, the close reconciles that existing result and closes it; it does not create a new entry after OFF/Stop. Retries do not overwrite a member's stopped status.
+- The simulator itself now rejects non-local/non-testing use even if instantiated directly. Broker source, ownership metadata, fee disclosure and future/stale/unlabelled heartbeat checks fail closed. Risk and activation gates are rechecked at execution. Administrative signal/heartbeat/reconciliation authority is rechecked inside the shared controls transaction.
+- The negative-test helper now asserts rejection outside its exception handler, so an assertion failure cannot be mistaken for an expected application rejection.
+
+OFF/Stop guarantees are relative to the committed controls transaction. A worker already holding that lock may finish **before** OFF/Stop can commit; after commit, no fresh sandbox entry from a cancelled intent can be submitted. Existing result readback is distinguished from fresh execution. This is local database/simulator evidence, not a guarantee about any unimplemented external broker API.
+
+The operation-intent/master fields and indexes were refined in the existing **unreleased review migration**. V1.1 is tested on a freshly recreated disposable schema. An existing local `c77db9c` review database must be recreated; this is not an additive upgrade/backfill plan for a data-preserving deployed database. No deployed migration was changed or run. Any future rollout/upgrade requires a separate owner-approved additive migration and legacy intent quarantine plan.
 
 ## What is implemented
 
@@ -70,8 +86,14 @@ php artisan queue:work --queue=copy-trading --tries=5 --timeout=30
 php artisan copy-trading:recover --limit=100
 ```
 
-Recovery requeues only old queued/uncertain operations and rechecks execution gates; it never enables the feature. Failed operations require administrator reconciliation-only review before any manually authorized subsequent signal. Operation IDs, not credentials, are stored in queue payloads. Keep the database queue `retry_after` greater than the worker timeout. No scheduler/worker provisioning is included in this change.
+Recovery requeues only old queued/uncertain operations and rechecks execution gates; it never enables the feature. Entry signals older than 60 seconds are blocked rather than replayed; supported closes and result readback remain available. Failed operations require administrator reconciliation-only review before any manually authorized subsequent signal. Operation IDs, not credentials, are stored in queue payloads. Keep the database queue `retry_after` greater than the worker timeout. No scheduler/worker provisioning is included in this change.
 
 ## Verification evidence
 
 See `COPY_TRADING_TEST_RESULTS.md` for final test counts and responsive captures. Screenshots are rendered authenticated Laravel responses from disposable fixtures, opened in local Chromium, not screenshots of a live broker or deployed site.
+
+## Remaining blockers (unchanged in V1.1)
+
+Official native APIs, product-specific scopes/idempotency/exit guarantees, broker-approved trade-only authorization, company partner IDs/referral links/strategy IDs, real IB/ownership records and regulatory permissions have not been supplied or independently verified. No real broker credential, connection, order or fill was used. The only shipping executable adapter is a clearly labelled local/testing simulator; it does not call an MT5 terminal. Real adapters remain unavailable, default Copy Trading remains OFF and default mandatory company IB remains ON.
+
+A real MT5/copier demo bridge, symbol-specific contract/volume specifications, multi-currency conversion, partial fills/closes, SL/TP, broker-native subscription lifecycle, external crash ambiguity, external reconciliation and operational monitoring still require authorized documentation, implementation and actual broker sandbox evidence. USD synthetic metrics and the simulator's 0.01 lot step are not an assertion of broker compatibility. Country approval fields are review records, not verified licenses or a legal opinion. No purchase, paid service, deployment or merge is authorized by this report.

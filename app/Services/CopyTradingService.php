@@ -65,6 +65,9 @@ final class CopyTradingService
             }
             $id = DB::table('copy_verifications')->insertGetId(['account_id' => $accountId, 'submitted_by' => $admin->id, 'status' => 'pending', 'source_type' => 'independent_partner_record', 'source_url' => $d['source_url'], 'record_reference' => $d['record_reference'], 'document_digest' => $d['document_digest'], 'account_hash' => $a->account_hash, 'owner_user_id' => $a->user_id, 'partner_id' => $d['partner_id'] ?? null, 'account_type' => $d['account_type'], 'country' => $d['country'], 'currency' => $d['currency'], 'lot_units' => $d['lot_units'], 'ownership_verified' => true, 'ib_verified' => (bool) $d['ib_verified'], 'expires_at' => $d['expires_at'], 'created_at' => now(), 'updated_at' => now()]);
             DB::table('copy_accounts')->where('id', $accountId)->update(['status' => 'pending_verification', 'updated_at' => now()]);
+            foreach (DB::table('copy_subscriptions')->where('account_id', $accountId)->pluck('id') as $subId) {
+                CopyTradingConfigService::cancelEntries(subscriptionId: (int) $subId);
+            }
             DB::table('copy_subscriptions')->where('account_id', $accountId)->whereIn('status', ['active', 'connected'])->update(['status' => 'paused', 'last_error' => 'verification_review_pending', 'updated_at' => now()]);
             CopyTradingConfigService::audit($admin->id, 'partner_record_submitted', 'verification', $id, ['account_id' => $accountId]);
 
@@ -88,6 +91,12 @@ final class CopyTradingService
             if ($approve && CarbonImmutable::parse($e->expires_at)->lte(now())) {
                 throw new RuntimeException('Evidence expired.');
             }
+            $broker = DB::table('copy_brokers')->where('id', $account->broker_id)->first();
+            if ($approve && ($e->account_hash !== $account->account_hash || (int) $e->owner_user_id !== (int) $account->user_id
+                || $e->account_type !== $account->account_type || $e->currency !== 'USD' || bccomp((string) $e->lot_units, '0', 8) <= 0
+                || ! CopyTradingConfigService::officialUrl($e->source_url, json_decode($broker->official_domains, true)))) {
+                throw new RuntimeException('Broker record does not match the current account and official source.');
+            }
             DB::table('copy_verifications')->where('id', $evidenceId)->update(['reviewed_by' => $admin->id, 'status' => $approve ? 'verified' : 'rejected', 'reviewed_at' => now(), 'updated_at' => now()]);
             DB::table('copy_accounts')->where('id', $account->id)->update(['status' => $approve ? 'verified' : 'rejected', 'lot_units' => $approve ? $e->lot_units : null, 'updated_at' => now()]);
             if (! $approve) {
@@ -100,7 +109,12 @@ final class CopyTradingService
     public static function verification(object $account, object $broker, object $settings): object
     {
         $e = DB::table('copy_verifications')->where('account_id', $account->id)->orderByDesc('id')->first();
-        if ($account->status !== 'verified' || ! $e || $e->status !== 'verified' || ! $e->ownership_verified || ! $e->reviewed_by || (int) $e->reviewed_by === (int) $e->submitted_by || $e->account_hash !== $account->account_hash || $e->account_type !== $account->account_type || $e->currency !== 'USD' || $e->lot_units === null || $account->lot_units === null || bccomp((string) $e->lot_units, (string) $account->lot_units, 8) !== 0 || (int) $e->owner_user_id !== (int) $account->user_id || CarbonImmutable::parse($e->expires_at)->lte(now())) {
+        if ($account->status !== 'verified' || ! $e || $e->status !== 'verified' || $e->source_type !== 'independent_partner_record'
+            || ! $e->reviewed_at || ! $e->ownership_verified || ! $e->reviewed_by || (int) $e->reviewed_by === (int) $e->submitted_by
+            || $e->account_hash !== $account->account_hash || $e->account_type !== $account->account_type || $e->currency !== 'USD'
+            || $e->lot_units === null || $account->lot_units === null || bccomp((string) $e->lot_units, '0', 8) <= 0
+            || bccomp((string) $e->lot_units, (string) $account->lot_units, 8) !== 0 || (int) $e->owner_user_id !== (int) $account->user_id
+            || ! CopyTradingConfigService::officialUrl($e->source_url, json_decode($broker->official_domains, true)) || CarbonImmutable::parse($e->expires_at)->lte(now())) {
             throw new RuntimeException('Fresh independently verified account ownership is required.');
         }
         if (($settings->mandatory_ib || $broker->ib_policy === 'required') && (! $e->ib_verified || ! $broker->partner_id || $e->partner_id !== $broker->partner_id)) {
@@ -144,6 +158,9 @@ final class CopyTradingService
             if ($old && DB::table('copy_positions')->where('subscription_id', $old->id)->where('status', 'open')->exists()) {
                 throw new RuntimeException('Resolve existing positions before changing strategy or risk.');
             }
+            if ($old && DB::table('copy_operations')->where('subscription_id', $old->id)->where('action', 'open')->whereIn('status', ['queued', 'uncertain', 'failed'])->exists()) {
+                throw new RuntimeException('Reconcile pending entries before changing strategy or risk.');
+            }
             $values = $risk + ['master_id' => $masterId, 'status' => 'verified', 'policy_hash' => CopyTradingConfigService::policyHash($g, $b, $m, $risk, $a), 'last_error' => null, 'updated_at' => now()];
             if ($old) {
                 DB::table('copy_subscriptions')->where('id', $old->id)->update($values);
@@ -166,6 +183,9 @@ final class CopyTradingService
         self::verification($account, $broker, $settings);
         if (! $broker->compliance_approved || ! $broker->compliance_expires_at || CarbonImmutable::parse($broker->compliance_expires_at)->lte(now())) {
             throw new RuntimeException('Current jurisdiction/compliance approval is required.');
+        }
+        if (strlen(trim($broker->fee_disclosure)) < 10 || str_starts_with($broker->fee_disclosure, 'Fees have not been configured.')) {
+            throw new RuntimeException('An actual fee disclosure must be configured before activation.');
         }
         $risk = self::risk((array) $sub);
         $hash = CopyTradingConfigService::policyHash($settings, $broker, $master, $risk, $account);
@@ -212,7 +232,8 @@ final class CopyTradingService
 
     public static function freshSnapshot(object $account): array
     {
-        if (! $account->heartbeat_at || CarbonImmutable::parse($account->heartbeat_at)->lt(now()->subSeconds(config('copy_trading.heartbeat_seconds')))) {
+        if (! $account->heartbeat_at || CarbonImmutable::parse($account->heartbeat_at)->lt(now()->subSeconds(config('copy_trading.heartbeat_seconds')))
+            || CarbonImmutable::parse($account->heartbeat_at)->gt(now()->addSeconds(5))) {
             throw new RuntimeException('Broker heartbeat is stale or unavailable.');
         }
         $data = json_decode($account->snapshot ?? '{}', true, 512, JSON_THROW_ON_ERROR);
@@ -221,7 +242,9 @@ final class CopyTradingService
                 throw new RuntimeException('Verified account metrics unavailable.');
             }
         }
-        if (CarbonImmutable::parse($data['captured_at'])->lt(now()->subSeconds(config('copy_trading.heartbeat_seconds')))) {
+        if (($data['simulated'] ?? null) !== true || ($data['currency'] ?? null) !== 'USD'
+            || CarbonImmutable::parse($data['captured_at'])->lt(now()->subSeconds(config('copy_trading.heartbeat_seconds')))
+            || CarbonImmutable::parse($data['captured_at'])->gt(now()->addSeconds(5))) {
             throw new RuntimeException('Account metrics are stale.');
         }
 
@@ -230,12 +253,16 @@ final class CopyTradingService
 
     public static function activate(User $member, int $subId, array $input): void
     {
-        $d = Validator::make($input, ['request_key' => ['required', 'regex:/\A[A-Za-z0-9_-]{16,100}\z/D'], 'policy_hash' => ['required', 'regex:/\A[a-f0-9]{64}\z/D'], 'consent' => 'required|accepted', 'risk_accepted' => 'required|accepted', 'fees_accepted' => 'required|accepted', 'jurisdiction_eligible' => 'required|accepted', 'country' => 'required|regex:/\A[A-Z]{2}\z/D'])->validate();
+        $d = Validator::make($input, ['account_id' => 'required|integer|min:1', 'request_key' => ['required', 'regex:/\A[A-Za-z0-9_-]{16,100}\z/D'], 'policy_hash' => ['required', 'regex:/\A[a-f0-9]{64}\z/D'], 'consent' => 'required|accepted', 'risk_accepted' => 'required|accepted', 'fees_accepted' => 'required|accepted', 'jurisdiction_eligible' => 'required|accepted', 'country' => 'required|regex:/\A[A-Z]{2}\z/D'])->validate();
         DB::transaction(function () use ($member, $subId, $d): void {
             [$s,$a,$b,$m,$g] = self::locked($subId);
             if ((int) $a->user_id !== $member->id) {
                 throw new AuthorizationException('Account ownership required.');
-            }self::gates($s, $a, $b, $m, $g);
+            }
+            if ((int) $d['account_id'] !== (int) $a->id) {
+                throw new RuntimeException('Activation account does not match this subscription.');
+            }
+            self::gates($s, $a, $b, $m, $g);
             self::freshSnapshot($a);
             $e = self::verification($a, $b, $g);
             if ($e->country !== $d['country'] || ! hash_equals($s->policy_hash, $d['policy_hash']) || ! in_array($d['country'], json_decode($b->allowed_countries, true), true)) {
@@ -269,6 +296,7 @@ final class CopyTradingService
                 throw new AuthorizationException('Account ownership required.');
             }
             DB::table('copy_subscriptions')->where('id', $subId)->update(['status' => $action, 'updated_at' => now()]);
+            CopyTradingConfigService::cancelEntries(subscriptionId: $subId);
             CopyTradingConfigService::audit($member->id, 'member_'.$action, 'subscription', $subId);
         }, 3);
     }
@@ -281,6 +309,7 @@ final class CopyTradingService
         $d = Validator::make($input, ['equity' => ['required', 'regex:/\A\d{1,14}(?:\.\d{1,8})?\z/D'], 'balance' => ['required', 'regex:/\A\d{1,14}(?:\.\d{1,8})?\z/D'], 'day_start_equity' => ['required', 'regex:/\A[1-9]\d{0,13}(?:\.\d{1,8})?\z/D'], 'daily_pnl' => ['required', 'regex:/\A-?\d{1,14}(?:\.\d{1,8})?\z/D'], 'master_equity' => ['required', 'regex:/\A[1-9]\d{0,13}(?:\.\d{1,8})?\z/D'], 'master_account_type' => 'required|in:standard,cent'])->validate();
         DB::transaction(function () use ($admin, $accountId, $d): void {
             DB::table('copy_trading_settings')->where('id', 1)->lockForUpdate()->first();
+            CopyTradingConfigService::admin($admin);
             $a = DB::table('copy_accounts')->where('id', $accountId)->lockForUpdate()->first();
             if (! $a) {
                 throw new RuntimeException('Account missing.');
@@ -288,7 +317,7 @@ final class CopyTradingService
             if ($b->adapter_key !== 'sandbox_mt5') {
                 throw new RuntimeException('Only sandbox accounts accept simulated heartbeats.');
             }
-            DB::table('copy_accounts')->where('id', $accountId)->update(['snapshot' => json_encode($d + ['captured_at' => now()->toIso8601String(), 'simulated' => true], JSON_THROW_ON_ERROR), 'heartbeat_at' => now(), 'updated_at' => now()]);
+            DB::table('copy_accounts')->where('id', $accountId)->update(['snapshot' => json_encode($d + ['captured_at' => now()->toIso8601String(), 'currency' => 'USD', 'simulated' => true], JSON_THROW_ON_ERROR), 'heartbeat_at' => now(), 'updated_at' => now()]);
             CopyTradingConfigService::audit($admin->id, 'sandbox_heartbeat', 'account', $accountId, ['simulated' => true]);
         }, 3);
     }

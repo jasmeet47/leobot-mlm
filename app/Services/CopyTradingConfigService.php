@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\User;
+use Carbon\CarbonImmutable;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
@@ -35,11 +36,33 @@ final class CopyTradingConfigService
                 throw new RuntimeException('Copy settings unavailable.');
             }
             DB::table('copy_trading_settings')->where('id', 1)->update(['enabled' => $enabled, 'mandatory_ib' => $mandatoryIb, 'emergency_paused' => $emergency, 'updated_at' => now()]);
+            if (! $enabled || $emergency || (bool) $old->mandatory_ib !== $mandatoryIb) {
+                self::cancelEntries();
+            }
             if ($emergency) {
                 DB::table('copy_subscriptions')->whereIn('status', ['active', 'connected'])->update(['status' => 'paused', 'last_error' => 'emergency_pause', 'updated_at' => now()]);
             }
             self::audit($admin->id, 'global_controls_updated', 'settings', 1, ['enabled' => $enabled, 'mandatory_ib' => $mandatoryIb, 'emergency_paused' => $emergency]);
         }, 3);
+    }
+
+    /** Cancel submission, not reconciliation: an uncertain fill still needs broker readback. */
+    public static function cancelEntries(?int $subscriptionId = null, ?int $brokerId = null, ?int $masterId = null): void
+    {
+        if (DB::transactionLevel() < 1) {
+            throw new RuntimeException('Entry cancellation requires a controls transaction.');
+        }
+        $query = DB::table('copy_operations')->where('action', 'open')->whereIn('status', ['queued', 'uncertain', 'failed']);
+        if ($subscriptionId !== null) {
+            $query->where('subscription_id', $subscriptionId);
+        }
+        if ($brokerId !== null) {
+            $query->whereIn('subscription_id', DB::table('copy_subscriptions as s')->join('copy_accounts as a', 'a.id', '=', 's.account_id')->where('a.broker_id', $brokerId)->select('s.id'));
+        }
+        if ($masterId !== null) {
+            $query->where('master_id', $masterId);
+        }
+        $query->update(['entry_cancelled' => true, 'updated_at' => now()]);
     }
 
     public static function officialUrl(string $url, array $domains): bool
@@ -62,7 +85,7 @@ final class CopyTradingConfigService
     {
         $data = Validator::make($input, [
             'code' => ['required', 'regex:/\A[a-z][a-z0-9-]{1,39}\z/D', Rule::unique('copy_brokers', 'code')->ignore($id)], 'name' => 'required|string|max:80', 'enabled' => 'required|boolean', 'ib_policy' => 'required|in:inherit,required,optional', 'partner_id' => 'nullable|string|max:100', 'referral_url' => 'nullable|string|max:1000', 'official_domains' => 'required|array|min:1|max:5', 'official_domains.*' => ['required', 'string', 'regex:/\A(?=.{4,200}\z)(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,20}\z/D'],
-            'platforms' => 'required|array|min:1', 'platforms.*' => 'in:MT5,MT4,native', 'adapter_key' => 'required|in:unavailable_native,sandbox_mt5', 'api_token' => 'nullable|string|max:4000', 'symbol_map' => 'required|array|max:100', 'symbol_map.*' => ['string', 'regex:/\A[A-Za-z0-9._-]{1,40}\z/D'], 'fee_disclosure' => 'required|string|min:10|max:3000', 'allowed_countries' => 'present|array|max:250', 'allowed_countries.*' => 'regex:/\A[A-Z]{2}\z/D', 'compliance_approved' => 'required|boolean', 'compliance_reference' => 'nullable|string|max:255', 'compliance_expires_at' => 'nullable|date|after:now',
+            'platforms' => 'required|array|min:1', 'platforms.*' => 'in:MT5,MT4,native', 'adapter_key' => 'required|in:unavailable_native,sandbox_mt5', 'api_token' => 'nullable|string|max:4000', 'symbol_map' => 'required|array|max:100', 'symbol_map.*' => ['string', 'regex:/\A[A-Za-z0-9._-]{1,40}\z/D'], 'fee_disclosure' => 'required|string|min:10|max:3000', 'allowed_countries' => 'present|array|max:250', 'allowed_countries.*' => 'regex:/\A[A-Z]{2}\z/D', 'compliance_approved' => 'required|boolean', 'compliance_reference' => 'nullable|string|max:255', 'compliance_expires_at' => 'nullable|date',
         ])->validate();
         foreach (array_keys($data['symbol_map']) as $symbol) {
             if (! preg_match('/\A[A-Za-z0-9._-]{1,40}\z/D', (string) $symbol)) {
@@ -74,6 +97,9 @@ final class CopyTradingConfigService
         }
         if ($data['compliance_approved'] && (empty($data['compliance_reference']) || empty($data['compliance_expires_at']) || empty($data['allowed_countries']))) {
             throw new RuntimeException('Documented jurisdiction approval, expiry and countries are required.');
+        }
+        if ($data['enabled'] && $data['compliance_approved'] && CarbonImmutable::parse($data['compliance_expires_at'])->lte(now())) {
+            throw new RuntimeException('Renew jurisdiction approval before enabling this broker.');
         }
         if ($data['adapter_key'] === 'sandbox_mt5') {
             (new CopyTradingAdapterRegistry)->adapter((object) ['adapter_key' => 'sandbox_mt5']);
@@ -97,6 +123,7 @@ final class CopyTradingConfigService
                     throw new RuntimeException('Broker missing.');
                 }
                 DB::table('copy_brokers')->where('id', $id)->update($values);
+                self::cancelEntries(brokerId: $id);
                 DB::table('copy_subscriptions')->whereIn('account_id', DB::table('copy_accounts')->where('broker_id', $id)->select('id'))->whereIn('status', ['active', 'connected'])->update(['status' => 'paused', 'last_error' => 'broker_policy_changed', 'updated_at' => now()]);
             } else {
                 $values['created_at'] = now();
@@ -135,6 +162,7 @@ final class CopyTradingConfigService
                 throw new RuntimeException('Master missing.');
             }
             DB::table('copy_masters')->where('id', $masterId)->update(['enabled' => $enabled, 'updated_at' => now()]);
+            self::cancelEntries(masterId: $masterId);
             DB::table('copy_subscriptions')->where('master_id', $masterId)->whereIn('status', ['active', 'connected'])->update(['status' => 'paused', 'last_error' => 'master_policy_changed', 'updated_at' => now()]);
             self::audit($admin->id, 'master_status_updated', 'master', $masterId, ['enabled' => $enabled]);
         }, 3);

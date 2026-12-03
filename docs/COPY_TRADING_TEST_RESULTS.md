@@ -1,74 +1,70 @@
-# Copy Trading review — actual verification results
+# Copy Trading V1.1 — final review and sandbox evidence
 
-Review branch: `review/multi-broker-copy-trading-20261203`
-Base revision: `09c265f7a968d46438b1ba2534681525ae3fa0ed`
-Date: 3 December 2026 (Asia/Kolkata).
+Branch: `review/multi-broker-copy-trading-20261203`
+Starting commit: `c77db9c`
+Review date: 3 December 2026 (Asia/Kolkata)
+Budget: USD 0 — no purchases or paid services used.
 
-| Check | Result |
+| Required result | Actual result |
 |---|---|
-| Full repository PHPUnit suite | PASS — 807 tests, 5419 assertions |
-| Copy Trading security, integration and real-process concurrency suite | PASS — 44 tests, 158 assertions |
-| Formatter | PASS (`vendor/bin/pint --dirty --format agent`) |
-| Optimized Composer autoload | PASS; adapters use separate PSR-4 files |
-| Existing dependency frontend build | PASS (`npm ci --ignore-scripts`, `npm run build`) |
-| npm security audit | PASS — 0 vulnerabilities |
-| Desktop/mobile Chromium checks | PASS — 5 rendered pages, 1440/390 px, no document overflow or JavaScript errors |
-| Existing financial state isolation | PASS — financial ledger, staking, deposits, withdrawals, Matrix, generation/funding rows and member balances compared before/after sandbox open/close/stop |
-| Native broker API authentication / ownership verification / subscriptions | NOT VERIFIED — no authorized native API adapter or real broker credentials supplied |
-| Live broker fill / cross-broker E2E | NOT VERIFIED — sandbox simulation only |
-| GitHub-hosted Actions on review branch | NOT RUN — existing workflow triggers main/release branches; no CI/deployment configuration was changed |
-| Demo / Production / live DBs / deployments | UNCHANGED — no access, writes, deployment or merge performed |
+| FULL_TESTS | PASS — 825 tests / 5495 assertions |
+| COPY_MODULE_TESTS | PASS — 62 tests / 234 assertions |
+| CODE_REVIEW_READY | YES |
+| SANDBOX_READY | YES — fresh disposable PostgreSQL and synthetic local/testing simulation only |
+| BROKER_NATIVE_READY | NO |
+| LIVE_READY | NO |
+| PRODUCTION_READY | NO |
 
-Execution used only the guarded disposable PostgreSQL database. Initial local tests could not connect until the retained local PostgreSQL process was restarted; no remote fallback was used. A mixed-suite seed-sequence issue was found and fixed in the disposable test baseline. All final runs above passed. The optional fontaine font-fallback optimization warning is non-blocking; no dependency was added.
+Only `127.0.0.1:5433/leobot_financial_disposable` was used. The physical database guard ran before test setup. No Render API/deployment, paid service, Demo access/modification, Production change, live database access, broker order or merge into main occurred. Native adapters remain unavailable; native and live fills were never simulated as successful.
 
-## Captures
+## Actual audit and test evidence
 
-These are actual rendered authenticated Laravel test responses with **synthetic sandbox fixtures**, not a connected broker or a deployed site. The screenshot test uses the existing local Chromium/Playwright tooling; it did not install an application dependency or publish a preview.
+- The five starting-code regression failures are retained in the local baseline evidence. V1.1 fixes old-entry replay across Stop/OFF and restart, close-before-open delivery, ignored account intent, saved master/mode selection and per-account jurisdiction display. See [audit details](COPY_TRADING_REVIEW.md).
+- Multi-account HTTP/DOM tests use deliberately different account/subscription IDs, a pending account, different verified countries and a foreign member. Strategy, mode, consent policy hash, account ID, action URL and dashboard anchor remain scoped to the correct owner/account.
+- Negative-test assertions are no longer swallowed by their expected-exception handler.
+- Global ON/OFF, mandatory IB precedence, broker/master controls, independent two-admin approval, ownership/expiry/source binding, consent, jurisdiction, risk caps and emergency pause are enforced server-side.
+- Independent worker tests prove duplicate execution creates one simulated order; Global OFF and Member Stop committed ahead of waiting workers prevent new entries.
+- Actual crash test: a tagged local worker reached the position-insert trigger **after sandbox order insertion but before commit**. The worker was killed; only its matching disposable PostgreSQL backend was terminated. Order, position and operation attempt writes rolled back. Two recovery workers then produced exactly one order/position. No real broker was involved.
+- Lost acknowledgement tests reconcile an already-existing simulated result before retry. Close-before-open cancels an absent entry; a known prior fill can still be reconciled and closed after OFF/Stop without a new open submission.
+- Direct sandbox execution refuses production environments. Stale/future/unlabelled heartbeat, stale signal TTL, unavailable adapter, placeholder fees, conflicting signals, mismatched intents and expired/rejected IB/ownership fail closed.
+- Source comparison against `c77db9c` found no changes to wallet, staking/profit sharing, generation, Magic, deposit, withdrawal, existing split policy or read-only MT5 core files. Runtime isolation checks compare **29 legacy financial/settings tables plus member balances/state** before and after sandbox open/close/stop. Existing 67/30/3 and other recorded financial policies were not altered.
+- Formatter and frontend build passed. npm audit reported 0 vulnerabilities. No dependency declaration or lockfile was changed. The existing optional fontaine fallback warning remains non-blocking.
 
-- [Member desktop](/workspace/artifacts/copy-trading-review/member-desktop.png)
-- [Member mobile](/workspace/artifacts/copy-trading-review/member-mobile.png)
-- [Admin desktop](/workspace/artifacts/copy-trading-review/admin-desktop.png)
-- [Admin mobile](/workspace/artifacts/copy-trading-review/admin-mobile.png)
-- [Member dashboard broker cards, mobile](/workspace/artifacts/copy-trading-review/dashboard-mobile.png)
-- [Browser assertions](/workspace/artifacts/copy-trading-review/browser-results.json)
+## Responsive checks and captures
 
-## Readiness
+Seven actual authenticated Laravel responses/captures at desktop 1440 px and mobile 390 px passed: member, admin, dashboard and expanded consent forms. No document overflow or JavaScript errors. Browser checks also validate two distinct account/subscription bindings in the rendered forms. Only synthetic sandbox fixture data is shown.
 
-**Ready for code review and isolated local sandbox acceptance. Not ready for live broker execution or deployment.**
+- [Member desktop](/workspace/artifacts/copy-trading-v11/member-desktop.png)
+- [Member mobile](/workspace/artifacts/copy-trading-v11/member-mobile.png)
+- [Admin desktop](/workspace/artifacts/copy-trading-v11/admin-desktop.png)
+- [Admin mobile](/workspace/artifacts/copy-trading-v11/admin-mobile.png)
+- [Dashboard mobile](/workspace/artifacts/copy-trading-v11/dashboard-mobile.png)
+- [Expanded consent desktop](/workspace/artifacts/copy-trading-v11/consent-desktop.png)
+- [Expanded consent mobile](/workspace/artifacts/copy-trading-v11/consent-mobile.png)
+- [Browser assertions](/workspace/artifacts/copy-trading-v11/browser-results.json)
 
-All live broker integrations are OFF/unavailable by default; mandatory company IB is ON. Ownership/IB evidence requires independently obtained broker records and a separate authorized reviewer. The simulator can run only with explicit sandbox configuration in local/testing environments and never places actual MT5/broker orders.
+## API, regulatory and technical readiness
 
-Live blockers: broker-approved native copy/API documentation and trade-only authorization; verified company partner IDs/referral links/strategy IDs/master accounts; real broker ownership/IB readback and expiry behavior; instrument/currency/contract constraints; demonstrated idempotency/reconciliation/exit behavior; jurisdiction/licensing/IB agreements and fee/data disclosures. No actual broker API support or regulatory approval is asserted. See [architecture and limitations](COPY_TRADING_REVIEW.md).
+No actual native broker authentication, IB API verification, broker-native subscription, external broker reconciliation or MT5 terminal execution was tested or claimed. Exness, RoboForex, IC Markets and additional broker API/product compatibility remain NOT VERIFIED. Company partner/strategy IDs, official partner records, trade-only credentials, product agreements, jurisdiction/licensing review and real broker E2E evidence are missing. Simulator open/full-close behavior, USD-only metrics and fixed 0.01 steps are not sufficient for production. The unreleased review migration is tested on fresh disposable schema only; a data-preserving upgrade/backfill plan remains a rollout blocker.
 
-## Changed files
+The Draft PR is review-only and targets the unchanged pre-Copy-Trading base branch `release/restaking-live-20261202` (base commit `09c265f7a968d46438b1ba2534681525ae3fa0ed`). This keeps the complete module diff reviewable without merging into main or triggering a Render deployment. The PR URL and exact verified commit are supplied in the final report. GitHub Actions may run its existing free public-repository checks; no CI configuration or paid runner was added.
 
-- `resources/views/admin/dashboard.blade.php`
-- `resources/views/member/dashboard.blade.php`
-- `resources/views/partials/lumiflowon-financial-nav.blade.php`
-- `routes/web.php`
-- `tests/Support/FinancialSeedState.php`
-- `app/Console/Commands/RecoverCopyTrading.php`
-- `app/Contracts/CopyTradingAdapter.php`
+## Exact V1.1 changed files (relative to c77db9c)
+
 - `app/Http/Controllers/CopyTradingController.php`
 - `app/Jobs/ProcessCopyTradingOperation.php`
-- `app/Services/CopyTradingAdapterRegistry.php`
 - `app/Services/CopyTradingConfigService.php`
 - `app/Services/CopyTradingExecutionService.php`
 - `app/Services/CopyTradingService.php`
 - `app/Services/SandboxCopyTradingAdapter.php`
-- `app/Services/UnavailableNativeCopyTradingAdapter.php`
 - `config/copy_trading.php`
 - `database/migrations/2026_12_03_023342_create_copy_trading_module_tables.php`
 - `docs/COPY_TRADING_REVIEW.md`
 - `docs/COPY_TRADING_TEST_RESULTS.md`
-- `resources/views/admin/copy-broker-form.blade.php`
-- `resources/views/admin/copy-trading.blade.php`
 - `resources/views/member/copy-trading.blade.php`
 - `resources/views/partials/copy-broker-cards.blade.php`
-- `resources/views/partials/copy-trading-style.blade.php`
-- `routes/copy_trading_routes.php`
 - `tests/Feature/CopyTradingConcurrencyTest.php`
 - `tests/Feature/CopyTradingExecutionTest.php`
-- `tests/Feature/CopyTradingTest.php`
+- `tests/Feature/CopyTradingV11Test.php`
 - `tests/Support/CopyTradingFixtures.php`
 - `tests/Support/copy-trading-worker.php`

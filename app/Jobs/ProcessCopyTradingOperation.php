@@ -46,6 +46,7 @@ final class ProcessCopyTradingOperation implements ShouldQueue
             }
             DB::table('copy_operations')->where('id', $op->id)->update(['status' => 'failed', 'last_error' => 'queue_recovery_required', 'updated_at' => now()]);
             DB::table('copy_subscriptions')->where('id', $op->subscription_id)->where('status', 'active')->update(['status' => 'paused', 'last_error' => 'queue_recovery_required', 'updated_at' => now()]);
+            CopyTradingConfigService::cancelEntries(subscriptionId: (int) $op->subscription_id);
             CopyTradingConfigService::audit(null, 'queue_exhausted_requires_reconciliation', 'operation', $op->id);
         }, 3);
     }

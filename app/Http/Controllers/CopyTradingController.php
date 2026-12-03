@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Services\CopyTradingConfigService as Settings;
 use App\Services\CopyTradingExecutionService as Execution;
 use App\Services\CopyTradingService as Copy;
+use Carbon\CarbonImmutable;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\RedirectResponse;
@@ -20,13 +21,23 @@ final class CopyTradingController extends Controller
     public function member(Request $request): View
     {
         Copy::member($request->user());
+        $accounts = DB::table('copy_accounts')->where('user_id', $request->user()->id)->orderByDesc('id')->get(['id', 'broker_id', 'account_type', 'status', 'heartbeat_at']);
+        $verification = DB::table('copy_verifications')->whereIn('account_id', $accounts->pluck('id'))->orderByDesc('id')->get(['account_id', 'status', 'country', 'expires_at'])->unique('account_id')->keyBy('account_id');
+        foreach ($accounts as $account) {
+            $record = $verification->get($account->id);
+            $account->verification_country = $record?->country;
+            $account->verification_state = $account->status;
+            if ($account->status === 'verified' && (! $record || $record->status !== 'verified' || CarbonImmutable::parse($record->expires_at)->lte(now()))) {
+                $account->verification_state = $record && $record->status === 'rejected' ? 'rejected' : 'expired';
+            }
+        }
 
         return view('member.copy-trading', [
             'settings' => DB::table('copy_trading_settings')->where('id', 1)->first(),
             'brokers' => DB::table('copy_brokers')->orderBy('id')->get(['id', 'name', 'enabled', 'ib_policy', 'referral_url', 'official_domains', 'adapter_key', 'fee_disclosure', 'allowed_countries']),
-            'masters' => DB::table('copy_masters')->where('enabled', true)->get(['id', 'broker_id', 'name', 'strategy_id', 'account_type']),
-            'accounts' => DB::table('copy_accounts')->where('user_id', $request->user()->id)->orderByDesc('id')->get(['id', 'broker_id', 'account_type', 'status', 'heartbeat_at']),
-            'subscriptions' => DB::table('copy_subscriptions')->whereIn('account_id', DB::table('copy_accounts')->where('user_id', $request->user()->id)->select('id'))->get(),
+            'masters' => DB::table('copy_masters')->get(['id', 'broker_id', 'name', 'strategy_id', 'account_type', 'enabled']),
+            'accounts' => $accounts,
+            'subscriptions' => DB::table('copy_subscriptions')->whereIn('account_id', DB::table('copy_accounts')->where('user_id', $request->user()->id)->select('id'))->get()->keyBy('account_id'),
             'positions' => DB::table('copy_positions')->whereIn('subscription_id', DB::table('copy_subscriptions as s')->join('copy_accounts as a', 'a.id', '=', 's.account_id')->where('a.user_id', $request->user()->id)->select('s.id'))->orderByDesc('id')->limit(50)->get(['subscription_id', 'symbol', 'direction', 'lot', 'status', 'created_at']),
         ]);
     }

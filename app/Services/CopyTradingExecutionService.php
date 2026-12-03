@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Jobs\ProcessCopyTradingOperation;
 use App\Models\User;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use RuntimeException;
@@ -23,6 +24,7 @@ final class CopyTradingExecutionService
 
         return DB::transaction(function () use ($admin, $masterId, $key, $d): array {
             DB::table('copy_trading_settings')->where('id', 1)->lockForUpdate()->first();
+            CopyTradingConfigService::admin($admin);
             $m = DB::table('copy_masters')->where('id', $masterId)->first();
             if (! $m) {
                 throw new RuntimeException('Master missing.');
@@ -38,7 +40,7 @@ final class CopyTradingExecutionService
             $ids = [];
             $hash = hash('sha256', json_encode($d, JSON_THROW_ON_ERROR));
             foreach ($query->orderBy('id')->get() as $s) {
-                $old = DB::table('copy_operations')->where('subscription_id', $s->id)->where('external_key', $key)->first();
+                $old = DB::table('copy_operations')->where('subscription_id', $s->id)->where('master_id', $masterId)->where('external_key', $key)->first();
                 if ($old) {
                     if (! hash_equals($old->payload_hash, $hash)) {
                         throw new RuntimeException('Conflicting duplicate signal.');
@@ -46,7 +48,8 @@ final class CopyTradingExecutionService
 
                     continue;
                 }
-                $id = DB::table('copy_operations')->insertGetId(['subscription_id' => $s->id, 'external_key' => $key, 'payload_hash' => $hash, 'payload' => json_encode($d, JSON_THROW_ON_ERROR), 'action' => $d['action'], 'status' => 'queued', 'created_at' => now(), 'updated_at' => now()]);
+                $consentId = $d['action'] === 'open' ? DB::table('copy_consents')->where('subscription_id', $s->id)->orderByDesc('id')->value('id') : null;
+                $id = DB::table('copy_operations')->insertGetId(['subscription_id' => $s->id, 'master_id' => $masterId, 'consent_id' => $consentId, 'external_key' => $key, 'payload_hash' => $hash, 'payload' => json_encode($d, JSON_THROW_ON_ERROR), 'action' => $d['action'], 'status' => 'queued', 'created_at' => now(), 'updated_at' => now()]);
                 $ids[] = $id;
                 ProcessCopyTradingOperation::dispatch($id)->afterCommit();
             }
@@ -108,7 +111,7 @@ final class CopyTradingExecutionService
 
     private static function finish(object $op, object $s, array $result): void
     {
-        if (($result['simulated'] ?? null) !== true || ($result['action'] ?? null) !== $op->action || ! str_starts_with((string) ($result['broker_reference'] ?? ''), 'SANDBOX-')) {
+        if (($result['simulated'] ?? null) !== true || ($result['action'] ?? null) !== $op->action || ($result['broker_reference'] ?? '') !== 'SANDBOX-'.$op->id) {
             throw new RuntimeException('Unverifiable execution result.');
         }
         $signal = json_decode($op->payload, true, 512, JSON_THROW_ON_ERROR);
@@ -116,10 +119,10 @@ final class CopyTradingExecutionService
             $order = $result['order'];
             $old = DB::table('copy_positions')->where('open_operation_id', $op->id)->first();
             if (! $old) {
-                DB::table('copy_positions')->insert(['subscription_id' => $s->id, 'open_operation_id' => $op->id, 'master_position_key' => $signal['position_key'], 'broker_reference' => $result['broker_reference'], 'symbol' => $order['symbol'], 'direction' => $order['direction'], 'lot' => $order['lot'], 'status' => 'open', 'created_at' => now(), 'updated_at' => now()]);
+                DB::table('copy_positions')->insert(['subscription_id' => $s->id, 'master_id' => $op->master_id, 'open_operation_id' => $op->id, 'master_position_key' => $signal['position_key'], 'broker_reference' => $result['broker_reference'], 'symbol' => $order['symbol'], 'direction' => $order['direction'], 'lot' => $order['lot'], 'status' => 'open', 'created_at' => now(), 'updated_at' => now()]);
             }
         } else {
-            DB::table('copy_positions')->where('subscription_id', $s->id)->where('master_position_key', $signal['position_key'])->where('status', 'open')->update(['status' => 'closed', 'updated_at' => now()]);
+            DB::table('copy_positions')->where('subscription_id', $s->id)->where('master_id', $op->master_id)->where('master_position_key', $signal['position_key'])->where('status', 'open')->update(['status' => 'closed', 'updated_at' => now()]);
         }
         DB::table('copy_operations')->where('id', $op->id)->update(['status' => 'completed', 'last_error' => null, 'updated_at' => now()]);
         CopyTradingConfigService::audit(null, 'sandbox_execution_reconciled', 'operation', $op->id, ['action' => $op->action, 'simulated' => true]);
@@ -154,28 +157,52 @@ final class CopyTradingExecutionService
             }
             $signal = json_decode($op->payload, true, 512, JSON_THROW_ON_ERROR);
             if ($op->action === 'open') {
+                $consent = DB::table('copy_consents')->where('subscription_id', $s->id)->orderByDesc('id')->first();
+                if ($op->entry_cancelled || (int) $op->master_id !== (int) $s->master_id || ! $consent || (int) $op->consent_id !== (int) $consent->id
+                    || CarbonImmutable::parse($op->created_at)->lt(now()->subSeconds(config('copy_trading.entry_signal_ttl_seconds')))) {
+                    return self::blockEntry($op, 'cancelled_or_stale_entry_intent');
+                }
                 try {
                     if ($s->status !== 'active') {
                         throw new RuntimeException('Subscription not active.');
                     }
                     CopyTradingService::gates($s, $a, $b, $m, $g);
-                    $consent = DB::table('copy_consents')->where('subscription_id', $s->id)->orderByDesc('id')->first();
-                    if (! $consent || $consent->policy_hash !== $s->policy_hash || ! in_array($consent->country, json_decode($b->allowed_countries, true), true)) {
+                    $evidence = CopyTradingService::verification($a, $b, $g);
+                    if ((int) $consent->user_id !== (int) $a->user_id || $consent->policy_hash !== $s->policy_hash
+                        || $consent->country !== $evidence->country || ! in_array($consent->country, json_decode($b->allowed_countries, true), true)) {
                         throw new RuntimeException('Current member consent required.');
                     }
-                    if (DB::table('copy_positions')->where('subscription_id', $s->id)->where('master_position_key', $signal['position_key'])->exists()) {
+                    if (DB::table('copy_positions')->where('subscription_id', $s->id)->where('master_id', $op->master_id)->where('master_position_key', $signal['position_key'])->exists()) {
                         throw new RuntimeException('Master position already copied.');
                     }
                     $order = self::order($s, $a, $b, $m, $signal);
                 } catch (Throwable) {
                     DB::table('copy_operations')->where('id', $op->id)->update(['status' => 'blocked', 'last_error' => 'entry_gate_or_risk_blocked', 'updated_at' => now()]);
                     DB::table('copy_subscriptions')->where('id', $s->id)->where('status', 'active')->update(['status' => 'paused', 'last_error' => 'entry_gate_or_risk_blocked', 'updated_at' => now()]);
+                    CopyTradingConfigService::cancelEntries(subscriptionId: (int) $s->id);
                     CopyTradingConfigService::audit(null, 'entry_blocked_and_paused', 'operation', $op->id);
 
                     return 'blocked';
                 }
             } else {
-                $p = DB::table('copy_positions')->where('subscription_id', $s->id)->where('master_position_key', $signal['position_key'])->where('status', 'open')->lockForUpdate()->first();
+                // A close may arrive before an open worker or its lost acknowledgement.
+                // Read back uncertain opens; cancel absent entries, never submit them here.
+                $pending = DB::table('copy_operations')->where('subscription_id', $s->id)->where('master_id', $op->master_id)
+                    ->where('action', 'open')->where('payload->position_key', $signal['position_key'])->whereIn('status', ['queued', 'uncertain', 'failed'])->lockForUpdate()->get();
+                foreach ($pending as $entry) {
+                    DB::table('copy_operations')->where('id', $entry->id)->update(['entry_cancelled' => true, 'updated_at' => now()]);
+                    try {
+                        $filled = $adapter->reconcile($entry);
+                        if ($filled) {
+                            self::finish($entry, $s, $filled);
+                        } else {
+                            self::blockEntry($entry, 'cancelled_by_master_close');
+                        }
+                    } catch (Throwable) {
+                        return self::retry($op, $s, 'exit_reconciliation_required');
+                    }
+                }
+                $p = DB::table('copy_positions')->where('subscription_id', $s->id)->where('master_id', $op->master_id)->where('master_position_key', $signal['position_key'])->where('status', 'open')->lockForUpdate()->first();
                 if (! $p) {
                     DB::table('copy_operations')->where('id', $op->id)->update(['status' => 'completed', 'last_error' => null, 'updated_at' => now()]);
 
@@ -200,6 +227,7 @@ final class CopyTradingExecutionService
 
         return DB::transaction(function () use ($admin, $operationId): bool {
             DB::table('copy_trading_settings')->where('id', 1)->lockForUpdate()->first();
+            CopyTradingConfigService::admin($admin);
             $op = DB::table('copy_operations')->where('id', $operationId)->lockForUpdate()->first();
             if (! $op) {
                 throw new RuntimeException('Operation missing.');
@@ -208,6 +236,8 @@ final class CopyTradingExecutionService
             $prior = (new CopyTradingAdapterRegistry)->adapter($b)->reconcile($op);
             if ($prior) {
                 self::finish($op, $s, $prior);
+            } elseif ($op->action === 'open' && $op->entry_cancelled && $b->adapter_key === 'sandbox_mt5') {
+                self::blockEntry($op, 'sandbox_absence_reconciled');
             }
             CopyTradingConfigService::audit($admin->id, 'manual_reconciliation_only', 'operation', $operationId, ['found' => $prior !== null]);
 
@@ -220,10 +250,19 @@ final class CopyTradingExecutionService
         $state = $op->attempts + 1 >= 5 ? 'failed' : 'uncertain';
         DB::table('copy_operations')->where('id', $op->id)->update(['status' => $state, 'last_error' => $code, 'updated_at' => now()]);
         if ($state === 'failed') {
-            DB::table('copy_subscriptions')->where('id', $s->id)->update(['status' => 'paused', 'last_error' => 'adapter_unavailable', 'updated_at' => now()]);
+            DB::table('copy_subscriptions')->where('id', $s->id)->whereIn('status', ['active', 'connected'])->update(['status' => 'paused', 'last_error' => 'adapter_unavailable', 'updated_at' => now()]);
+            CopyTradingConfigService::cancelEntries(subscriptionId: (int) $s->id);
         }
         CopyTradingConfigService::audit(null, 'operation_reconciliation_required', 'operation', $op->id, ['reason' => $code]);
 
         return $state;
+    }
+
+    private static function blockEntry(object $op, string $reason): string
+    {
+        DB::table('copy_operations')->where('id', $op->id)->update(['status' => 'blocked', 'entry_cancelled' => true, 'last_error' => $reason, 'updated_at' => now()]);
+        CopyTradingConfigService::audit(null, 'stale_entry_cancelled', 'operation', (int) $op->id, ['reason' => $reason]);
+
+        return 'blocked';
     }
 }

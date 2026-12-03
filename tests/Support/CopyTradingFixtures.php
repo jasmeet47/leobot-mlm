@@ -72,7 +72,7 @@ trait CopyTradingFixtures
 
     protected function consentInput(): array
     {
-        return ['request_key' => 'copy_consent_request_0001', 'policy_hash' => DB::table('copy_subscriptions')->where('id', $this->subId)->value('policy_hash'), 'consent' => true, 'risk_accepted' => true, 'fees_accepted' => true, 'jurisdiction_eligible' => true, 'country' => 'GB'];
+        return ['account_id' => $this->accountId, 'request_key' => 'copy_consent_request_0001', 'policy_hash' => DB::table('copy_subscriptions')->where('id', $this->subId)->value('policy_hash'), 'consent' => true, 'risk_accepted' => true, 'fees_accepted' => true, 'jurisdiction_eligible' => true, 'country' => 'GB'];
     }
 
     protected function snapshot(string $type = 'standard'): array
@@ -82,11 +82,12 @@ trait CopyTradingFixtures
 
     protected function failClosed(callable $callback): void
     {
+        $rejected = false;
         try {
             $callback();
-            $this->fail('Unsafe operation accepted');
         } catch (\RuntimeException|AuthorizationException|ValidationException) {
-            $this->assertTrue(true);
+            $rejected = true;
         }
+        $this->assertTrue($rejected, 'Unsafe operation accepted');
     }
 }

@@ -265,8 +265,8 @@ final class CopyTradingExecutionTest extends TestCase
     private function financialSnapshot(): string
     {
         $data = [];
-        foreach (['financial_ledger', 'staking_positions', 'member_deposit_requests', 'withdrawal_requests', 'magic_matrix_positions', 'generation_member_allocations', 'profit_sharing_fundings'] as $table) {
-            $data[$table] = DB::table($table)->orderBy('id')->get()->toJson();
+        foreach (['financial_ledger', 'financial_settings', 'company_wallet', 'staking_positions', 'staking_profit_statements', 'staking_profit_allocations', 'activation_packages', 'commission_restakes', 'member_deposit_requests', 'withdrawal_requests', 'withdrawal_events', 'withdrawal_payment_submissions', 'withdrawal_payment_evidence', 'withdrawal_settings', 'level_settings', 'generation_member_allocations', 'generation_income_settlements', 'profit_sharing_fundings', 'profit_sharing_settings', 'profit_sharing_reserve_accounts', 'profit_sharing_self_reserves', 'self_income_settlements', 'magic_matrix_positions', 'magic_matrix_cycles', 'magic_matrix_settings', 'magic_matrix_level_rates', 'magic_income_entitlements', 'magic_equal_entitlements', 'magic_equal_settlement_runs'] as $table) {
+            $data[$table] = DB::table($table)->get()->map(fn ($row) => json_encode((array) $row, JSON_THROW_ON_ERROR))->sort()->values()->all();
         }
         $data['users'] = DB::table('users')->orderBy('id')->get(['id', 'available_balance', 'activation_balance', 'total_investment', 'status', 'sponsor_user_id'])->toJson();
 
