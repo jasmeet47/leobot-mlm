@@ -465,3 +465,5 @@ Route::get('/mt5-live', function (Request $request) {
 Route::get('/mt5-live/data', function (Request $request) {
     return response()->json(Mt5LiveService::display($request))->header('Cache-Control', 'no-store, private');
 })->middleware('throttle:120,1,mt5-display')->name('mt5-live.data');
+
+require __DIR__.'/copy_trading_routes.php';
