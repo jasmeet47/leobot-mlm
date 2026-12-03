@@ -3,6 +3,7 @@
 namespace Tests\Support;
 
 use App\Models\User;
+use App\Services\CompanyCopyTradingService;
 use App\Services\CopyTradingConfigService as Settings;
 use App\Services\CopyTradingService as Copy;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -39,6 +40,7 @@ trait CopyTradingFixtures
         $this->masterId = Settings::master($this->copyAdmin, $this->brokerId, ['name' => 'Sandbox strategy · not live', 'account_reference' => 'SANDBOX-MASTER-ACCOUNT', 'strategy_id' => 'SANDBOX-STRATEGY-1', 'account_type' => 'standard', 'lot_units' => '1', 'enabled' => true]);
         $this->accountId = Copy::account($this->copyMember, $this->brokerId, ['account_reference' => 'SANDBOX-FOLLOWER-ACCOUNT', 'account_type' => $type, 'ib_verified' => true]);
         $this->approveEvidence($type);
+        $this->companyPolicy($this->masterId, $this->riskInput());
         $this->subId = Copy::prepare($this->copyMember, $this->accountId, $this->masterId, $this->riskInput());
         Copy::sandboxHeartbeat($this->copyAdmin, $this->accountId, $this->snapshot($type));
         Copy::connect($this->copyMember, $this->subId);
@@ -77,7 +79,14 @@ trait CopyTradingFixtures
 
     protected function snapshot(string $type = 'standard'): array
     {
-        return ['equity' => $type === 'cent' ? '100000' : '1000', 'balance' => $type === 'cent' ? '100000' : '1000', 'day_start_equity' => $type === 'cent' ? '100000' : '1000', 'daily_pnl' => '0', 'master_equity' => '10000', 'master_account_type' => 'standard'];
+        return ['equity' => $type === 'cent' ? '100000' : '1000', 'balance' => $type === 'cent' ? '100000' : '1000', 'day_start_equity' => $type === 'cent' ? '100000' : '1000', 'daily_pnl' => '0', 'master_equity' => '10000', 'master_account_type' => 'standard', 'quotes' => ['EURUSD' => ['master_price' => '1.1', 'bid' => '1.1', 'ask' => '1.1']]];
+    }
+
+    protected function companyPolicy(int $master, array $risk, bool $cross = false): void
+    {
+        $spec = ['contract_size' => '100000', 'min_lot' => '0.01', 'max_lot' => '100', 'step' => '0.01', 'price_scale' => '1', 'currency' => 'USD'];
+        CompanyCopyTradingService::specifications($this->copyAdmin, $this->brokerId, ['EURUSD' => $spec, 'EURUSD.demo' => $spec]);
+        CompanyCopyTradingService::configure($this->copyAdmin, $risk + ['master_id' => $master, 'cross_broker' => $cross, 'slippage_bps' => '5']);
     }
 
     protected function failClosed(callable $callback): void

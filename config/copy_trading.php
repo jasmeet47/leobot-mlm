@@ -8,5 +8,5 @@ return [
     'verification_max_days' => 30,
     'queue' => 'copy-trading',
     'risk_disclosure' => 'Copy trading can lose all allocated trading capital. Leverage, slippage, outages and broker differences can increase losses. Past performance does not guarantee future results. Funds remain with your broker. Stopping copying does not automatically close existing positions.',
-    'disclosure_version' => '2026-12-03-v1.1',
+    'disclosure_version' => '2026-12-03-v2-company',
 ];

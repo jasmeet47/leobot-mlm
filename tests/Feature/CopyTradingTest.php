@@ -26,7 +26,7 @@ final class CopyTradingTest extends TestCase
         config(['leobot_auth.member_pin_required' => false]);
         $r = $this->actingAs($u)->get(route('member.copy-trading'));
         $r->assertOk()->assertSee('Exness')->assertSee('RoboForex')->assertSee('IC Markets')->assertSee('Official native API adapter unavailable', false);
-        $this->actingAs($u)->get(route('member.dashboard'))->assertOk()->assertSee('Multi-Broker Copy Trading')->assertSee('View Copy Trading');
+        $this->actingAs($u)->get(route('member.dashboard'))->assertOk()->assertSee('Company Copy Trading')->assertSee('View Copy Trading');
     }
 
     public function test_ownership_and_ib_are_not_self_declared_and_two_reviewers_required(): void
@@ -236,7 +236,7 @@ final class CopyTradingTest extends TestCase
         $member = $this->actingAs($this->copyMember)->get(route('member.copy-trading'));
         $member->assertOk();
         $dash = $this->get(route('member.dashboard'));
-        $dash->assertOk()->assertSee('Multi-Broker Copy Trading');
+        $dash->assertOk()->assertSee('Company Copy Trading');
         if ($dir) {
             if (! is_dir($dir)) {
                 mkdir($dir, 0700, true);

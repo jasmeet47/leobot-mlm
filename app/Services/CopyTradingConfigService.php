@@ -52,7 +52,7 @@ final class CopyTradingConfigService
         if (DB::transactionLevel() < 1) {
             throw new RuntimeException('Entry cancellation requires a controls transaction.');
         }
-        $query = DB::table('copy_operations')->where('action', 'open')->whereIn('status', ['queued', 'uncertain', 'failed']);
+        $query = DB::table('copy_operations')->whereIn('action', ['open', 'pending', 'trigger'])->whereIn('status', ['queued', 'uncertain', 'failed']);
         if ($subscriptionId !== null) {
             $query->where('subscription_id', $subscriptionId);
         }
@@ -63,6 +63,17 @@ final class CopyTradingConfigService
             $query->where('master_id', $masterId);
         }
         $query->update(['entry_cancelled' => true, 'updated_at' => now()]);
+        $positions = DB::table('copy_positions')->where('status', 'pending');
+        if ($subscriptionId !== null) {
+            $positions->where('subscription_id', $subscriptionId);
+        }
+        if ($masterId !== null) {
+            $positions->where('master_id', $masterId);
+        }
+        if ($brokerId !== null) {
+            $positions->whereIn('subscription_id', DB::table('copy_subscriptions as s')->join('copy_accounts as a', 'a.id', '=', 's.account_id')->where('a.broker_id', $brokerId)->select('s.id'));
+        }
+        $positions->update(['status' => 'cancelled', 'updated_at' => now()]);
     }
 
     public static function officialUrl(string $url, array $domains): bool
@@ -123,7 +134,8 @@ final class CopyTradingConfigService
                     throw new RuntimeException('Broker missing.');
                 }
                 DB::table('copy_brokers')->where('id', $id)->update($values);
-                self::cancelEntries(brokerId: $id);
+                self::cancelEntries();
+                DB::table('copy_trading_settings')->where('id', 1)->increment('company_revision');
                 DB::table('copy_subscriptions')->whereIn('account_id', DB::table('copy_accounts')->where('broker_id', $id)->select('id'))->whereIn('status', ['active', 'connected'])->update(['status' => 'paused', 'last_error' => 'broker_policy_changed', 'updated_at' => now()]);
             } else {
                 $values['created_at'] = now();
@@ -170,6 +182,6 @@ final class CopyTradingConfigService
 
     public static function policyHash(object $settings, object $broker, object $master, array $risk, object $account): string
     {
-        return hash('sha256', json_encode(['mandatory_ib' => (bool) $settings->mandatory_ib, 'broker' => [$broker->id, $broker->ib_policy, $broker->partner_id, $broker->adapter_key, $broker->fee_disclosure, $broker->allowed_countries, $broker->compliance_reference, $broker->compliance_expires_at, $broker->symbol_map], 'master' => [$master->id, $master->strategy_id, $master->account_type, $master->lot_units, $master->updated_at], 'account_units' => [$account->id, $account->account_type, $account->lot_units], 'risk' => $risk, 'risk_disclosure' => config('copy_trading.risk_disclosure'), 'disclosure_version' => config('copy_trading.disclosure_version')], JSON_THROW_ON_ERROR));
+        return hash('sha256', json_encode(['company_revision' => $settings->company_revision, 'company_master' => $settings->company_master_id, 'company_risk' => $settings->company_risk, 'cross_broker' => $settings->cross_broker, 'slippage_bps' => $settings->slippage_bps, 'mandatory_ib' => (bool) $settings->mandatory_ib, 'broker' => [$broker->id, $broker->ib_policy, $broker->partner_id, $broker->adapter_key, $broker->fee_disclosure, $broker->allowed_countries, $broker->compliance_reference, $broker->compliance_expires_at, $broker->symbol_map], 'master' => [$master->id, $master->strategy_id, $master->account_type, $master->lot_units, $master->updated_at], 'account_units' => [$account->id, $account->account_type, $account->lot_units], 'risk' => $risk, 'risk_disclosure' => config('copy_trading.risk_disclosure'), 'disclosure_version' => config('copy_trading.disclosure_version')], JSON_THROW_ON_ERROR));
     }
 }

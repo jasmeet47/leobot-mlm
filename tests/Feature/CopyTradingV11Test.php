@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\User;
+use App\Services\CompanyCopyTradingService;
 use App\Services\CopyTradingConfigService as Settings;
 use App\Services\CopyTradingExecutionService as Engine;
 use App\Services\CopyTradingService as Copy;
@@ -68,20 +69,21 @@ final class CopyTradingV11Test extends TestCase
         $this->assertDatabaseCount('copy_sandbox_orders', 0);
     }
 
-    public function test_saved_strategy_and_lot_mode_are_selected_for_the_correct_account(): void
+    public function test_company_strategy_is_not_editable_in_member_forms(): void
     {
         $this->sandbox(false);
         Copy::control($this->copyMember, $this->subId, 'paused');
         $master = Settings::master($this->copyAdmin, $this->brokerId, ['name' => 'Second Synthetic Master', 'account_reference' => 'SECOND-SANDBOX-MASTER', 'strategy_id' => 'SANDBOX-TWO', 'account_type' => 'standard', 'lot_units' => '1', 'enabled' => true]);
         $r = $this->riskInput();
         $r['mode'] = 'fixed';
+        $this->companyPolicy($master, $r);
         Copy::prepare($this->copyMember, $this->accountId, $master, $r);
         $response = $this->actingAs($this->copyMember)->get(route('member.copy-trading'))->assertOk();
         $doc = new \DOMDocument;
         @$doc->loadHTML($response->getContent());
         $xpath = new \DOMXPath($doc);
-        $this->assertSame((string) $master, $xpath->evaluate('string(//select[@name="master_id"]/option[@selected]/@value)'));
-        $this->assertSame('fixed', $xpath->evaluate('string(//select[@name="mode"]/option[@selected]/@value)'));
+        $this->assertSame(0, $xpath->query('//select[@name="master_id"]')->length);
+        $this->assertSame(0, $xpath->query('//select[@name="mode"]')->length);
     }
 
     private function anotherSubscription(User $owner, string $reference, int $master, array $risk, string $country = 'GB'): array
@@ -92,6 +94,7 @@ final class CopyTradingV11Test extends TestCase
         $e['country'] = $country;
         $evidence = Copy::evidence($this->copyAdmin, $account, $e);
         Copy::review($this->copyReviewer, $evidence, true);
+        $this->companyPolicy($master, $risk);
         $sub = Copy::prepare($owner, $account, $master, $risk);
         Copy::sandboxHeartbeat($this->copyAdmin, $account, $this->snapshot());
 
@@ -119,8 +122,8 @@ final class CopyTradingV11Test extends TestCase
         $this->assertSame(route('member.copy-trading.activate', $sub), $xp->evaluate('string('.$root.'//form[.//input[@name="policy_hash"]]/@action)'));
         $this->assertSame((string) $account, $xp->evaluate('string('.$root.'//input[@name="account_id"]/@value)'));
         $this->assertSame('ZA', $xp->evaluate('string('.$root.'//input[@name="country"]/@value)'));
-        $this->assertSame((string) $master, $xp->evaluate('string('.$root.'//select[@name="master_id"]/option[@selected]/@value)'));
-        $this->assertSame('fixed', $xp->evaluate('string('.$root.'//select[@name="mode"]/option[@selected]/@value)'));
+        $this->assertSame(0, $xp->query($root.'//select[@name="master_id"]')->length);
+        $this->assertSame(0, $xp->query($root.'//select[@name="mode"]')->length);
         $this->assertSame(0, $xp->query('//*[@id="copy-account-'.$foreignAccount.'"]')->length);
         $dash = $this->get(route('member.dashboard'))->assertOk();
         $dash->assertSee('#copy-account-'.$account, false)->assertDontSee('#copy-account-'.$foreignAccount, false);
@@ -135,6 +138,7 @@ final class CopyTradingV11Test extends TestCase
             file_put_contents($capture.'/admin.html', $admin->getContent());
             $this->actingAs($this->copyMember);
         }
+        CompanyCopyTradingService::prepare($this->copyMember, $account);
         Copy::connect($this->copyMember, $sub);
         $d = $this->consentInput();
         $d['account_id'] = $account;
@@ -143,7 +147,7 @@ final class CopyTradingV11Test extends TestCase
         $d['request_key'] = 'v11_account_specific_consent';
         $this->post(route('member.copy-trading.activate', $sub), $d)->assertRedirect()->assertSessionHasNoErrors();
         $this->assertDatabaseHas('copy_subscriptions', ['id' => $sub, 'status' => 'active']);
-        $this->assertDatabaseHas('copy_subscriptions', ['id' => $this->subId, 'status' => 'connected']);
+        $this->assertDatabaseHas('copy_subscriptions', ['id' => $this->subId, 'status' => 'paused']);
         $this->assertDatabaseHas('copy_subscriptions', ['id' => $foreignSub, 'status' => 'verified']);
     }
 
@@ -203,6 +207,7 @@ final class CopyTradingV11Test extends TestCase
         Engine::process($close);
         Copy::control($this->copyMember, $this->subId, 'stopped');
         $next = Settings::master($this->copyAdmin, $this->brokerId, ['name' => 'New Master', 'account_reference' => 'V11-NEW-MASTER', 'strategy_id' => 'V11-NEW-STRATEGY', 'account_type' => 'standard', 'lot_units' => '1', 'enabled' => true]);
+        $this->companyPolicy($next, $this->riskInput());
         Copy::prepare($this->copyMember, $this->accountId, $next, $this->riskInput());
         $this->restart('v11_new_master_consent');
         $id = Engine::signal($this->copyAdmin, $next, 'reused-signal', ['action' => 'open', 'position_key' => 'reused-position', 'symbol' => 'EURUSD', 'direction' => 'buy', 'master_lot' => '1'])[0];

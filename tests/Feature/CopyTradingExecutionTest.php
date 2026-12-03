@@ -55,6 +55,7 @@ final class CopyTradingExecutionTest extends TestCase
         $r = $this->riskInput();
         $r['mode'] = 'fixed';
         $r['fixed_lot'] = '0.03';
+        $this->companyPolicy($this->masterId, $r);
         Copy::prepare($this->copyMember, $this->accountId, $this->masterId, $r);
         Copy::connect($this->copyMember, $this->subId);
         Copy::activate($this->copyMember, $this->subId, $this->consentInput());
@@ -208,6 +209,7 @@ final class CopyTradingExecutionTest extends TestCase
         Copy::review($this->copyReviewer, $e, true);
         $risk = $this->riskInput();
         $risk['max_lot'] = '100';
+        $this->companyPolicy($this->masterId, $risk);
         Copy::prepare($this->copyMember, $this->accountId, $this->masterId, $risk);
         Copy::connect($this->copyMember, $this->subId);
         Copy::activate($this->copyMember, $this->subId, $this->consentInput());

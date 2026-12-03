@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\CompanyCopyTradingService as Company;
 use App\Services\CopyTradingConfigService as Settings;
 use App\Services\CopyTradingExecutionService as Execution;
 use App\Services\CopyTradingService as Copy;
@@ -38,7 +39,7 @@ final class CopyTradingController extends Controller
             'masters' => DB::table('copy_masters')->get(['id', 'broker_id', 'name', 'strategy_id', 'account_type', 'enabled']),
             'accounts' => $accounts,
             'subscriptions' => DB::table('copy_subscriptions')->whereIn('account_id', DB::table('copy_accounts')->where('user_id', $request->user()->id)->select('id'))->get()->keyBy('account_id'),
-            'positions' => DB::table('copy_positions')->whereIn('subscription_id', DB::table('copy_subscriptions as s')->join('copy_accounts as a', 'a.id', '=', 's.account_id')->where('a.user_id', $request->user()->id)->select('s.id'))->orderByDesc('id')->limit(50)->get(['subscription_id', 'symbol', 'direction', 'lot', 'status', 'created_at']),
+            'positions' => DB::table('copy_positions')->whereIn('subscription_id', DB::table('copy_subscriptions as s')->join('copy_accounts as a', 'a.id', '=', 's.account_id')->where('a.user_id', $request->user()->id)->select('s.id'))->orderByDesc('id')->limit(50)->get(['subscription_id', 'symbol', 'direction', 'lot', 'status', 'stop_loss', 'take_profit', 'created_at']),
         ]);
     }
 
@@ -48,7 +49,7 @@ final class CopyTradingController extends Controller
 
         return view('admin.copy-trading', [
             'settings' => DB::table('copy_trading_settings')->where('id', 1)->first(),
-            'brokers' => DB::table('copy_brokers')->select(['id', 'code', 'name', 'enabled', 'ib_policy', 'partner_id', 'referral_url', 'official_domains', 'platforms', 'adapter_key', 'symbol_map', 'fee_disclosure', 'allowed_countries', 'compliance_approved', 'compliance_reference', 'compliance_expires_at'])->selectRaw('api_secret_encrypted IS NOT NULL as has_secret')->orderBy('id')->get(),
+            'brokers' => DB::table('copy_brokers')->select(['id', 'code', 'name', 'enabled', 'ib_policy', 'partner_id', 'referral_url', 'official_domains', 'platforms', 'adapter_key', 'symbol_map', 'fee_disclosure', 'allowed_countries', 'compliance_approved', 'compliance_reference', 'compliance_expires_at', 'instrument_specs'])->selectRaw('api_secret_encrypted IS NOT NULL as has_secret')->orderBy('id')->get(),
             'masters' => DB::table('copy_masters')->get(['id', 'broker_id', 'name', 'strategy_id', 'enabled', 'account_type']),
             'accounts' => DB::table('copy_accounts as a')->join('users as u', 'u.id', '=', 'a.user_id')->select(['a.id', 'a.user_id', 'a.broker_id', 'a.account_type', 'a.status', 'a.heartbeat_at', 'u.username'])->orderByDesc('a.id')->limit(100)->get(),
             'evidence' => DB::table('copy_verifications')->orderByDesc('id')->limit(50)->get(['id', 'account_id', 'submitted_by', 'reviewed_by', 'status', 'source_type', 'record_reference', 'expires_at']),
@@ -124,8 +125,26 @@ final class CopyTradingController extends Controller
     public function prepare(Request $r, int $account): RedirectResponse
     {
         return $this->run($r, function (array $d) use ($r, $account): void {
-            $v = validator($d, ['master_id' => 'required|integer|min:1'])->validate();
-            Copy::prepare($r->user(), $account, (int) $v['master_id'], $d);
+            foreach (['master_id', 'mode', 'fixed_lot', 'max_lot', 'max_drawdown_percent', 'daily_loss_percent'] as $key) {
+                if (array_key_exists($key, $d)) {
+                    throw new RuntimeException('Trading configuration is controlled by the company.');
+                }
+            }
+            $sub = Company::prepare($r->user(), $account);
+            Copy::connect($r->user(), $sub);
+        });
+    }
+
+    public function company(Request $r): RedirectResponse
+    {
+        return $this->run($r, fn (array $d) => Company::configure($r->user(), $d));
+    }
+
+    public function instruments(Request $r, int $broker): RedirectResponse
+    {
+        return $this->run($r, function (array $d) use ($r, $broker): void {
+            $specs = json_decode($d['instrument_specs'] ?? '{}', true, 512, JSON_THROW_ON_ERROR);
+            Company::specifications($r->user(), $broker, $specs);
         });
     }
 
@@ -177,7 +196,12 @@ final class CopyTradingController extends Controller
 
     public function heartbeat(Request $r, int $account): RedirectResponse
     {
-        return $this->run($r, fn (array $d) => Copy::sandboxHeartbeat($r->user(), $account, $d));
+        return $this->run($r, function (array $d) use ($r, $account): void {
+            if (is_string($d['quotes'] ?? null)) {
+                $d['quotes'] = json_decode($d['quotes'], true, 512, JSON_THROW_ON_ERROR);
+            }
+            Copy::sandboxHeartbeat($r->user(), $account, $d);
+        });
     }
 
     public function signal(Request $r, int $master): RedirectResponse

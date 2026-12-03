@@ -146,10 +146,11 @@ final class CopyTradingService
                 throw new AuthorizationException('Account ownership required.');
             }
             $b = DB::table('copy_brokers')->where('id', $a->broker_id)->first();
-            $m = DB::table('copy_masters')->where('id', $masterId)->where('broker_id', $b->id)->first();
+            $m = DB::table('copy_masters')->where('id', $masterId)->first();
             if (! $m) {
                 throw new RuntimeException('Matching master required.');
             }
+            CompanyCopyTradingService::assertPolicy($g, $m, $b, $risk);
             self::verification($a, $b, $g);
             $old = DB::table('copy_subscriptions')->where('account_id', $accountId)->lockForUpdate()->first();
             if ($old && in_array($old->status, ['active', 'connected'], true)) {
@@ -176,7 +177,7 @@ final class CopyTradingService
 
     public static function gates(object $sub, object $account, object $broker, object $master, object $settings): void
     {
-        if (! $settings->enabled || $settings->emergency_paused || ! $broker->enabled || ! $master->enabled || (int) $master->broker_id !== (int) $broker->id) {
+        if (! $settings->enabled || $settings->emergency_paused || ! $broker->enabled || ! $master->enabled) {
             throw new RuntimeException('Copy trading, broker or master is OFF/paused.');
         }
         self::member(User::findOrFail($account->user_id));
@@ -188,6 +189,7 @@ final class CopyTradingService
             throw new RuntimeException('An actual fee disclosure must be configured before activation.');
         }
         $risk = self::risk((array) $sub);
+        CompanyCopyTradingService::assertPolicy($settings, $master, $broker, $risk);
         $hash = CopyTradingConfigService::policyHash($settings, $broker, $master, $risk, $account);
         if (! hash_equals($sub->policy_hash, $hash)) {
             throw new RuntimeException('Policy changed; review settings and consent again.');
@@ -306,7 +308,7 @@ final class CopyTradingService
     {
         CopyTradingConfigService::admin($admin);
         (new CopyTradingAdapterRegistry)->adapter((object) ['adapter_key' => 'sandbox_mt5']);
-        $d = Validator::make($input, ['equity' => ['required', 'regex:/\A\d{1,14}(?:\.\d{1,8})?\z/D'], 'balance' => ['required', 'regex:/\A\d{1,14}(?:\.\d{1,8})?\z/D'], 'day_start_equity' => ['required', 'regex:/\A[1-9]\d{0,13}(?:\.\d{1,8})?\z/D'], 'daily_pnl' => ['required', 'regex:/\A-?\d{1,14}(?:\.\d{1,8})?\z/D'], 'master_equity' => ['required', 'regex:/\A[1-9]\d{0,13}(?:\.\d{1,8})?\z/D'], 'master_account_type' => 'required|in:standard,cent'])->validate();
+        $d = Validator::make($input, ['equity' => ['required', 'regex:/\A\d{1,14}(?:\.\d{1,8})?\z/D'], 'balance' => ['required', 'regex:/\A\d{1,14}(?:\.\d{1,8})?\z/D'], 'day_start_equity' => ['required', 'regex:/\A[1-9]\d{0,13}(?:\.\d{1,8})?\z/D'], 'daily_pnl' => ['required', 'regex:/\A-?\d{1,14}(?:\.\d{1,8})?\z/D'], 'master_equity' => ['required', 'regex:/\A[1-9]\d{0,13}(?:\.\d{1,8})?\z/D'], 'master_account_type' => 'required|in:standard,cent', 'quotes' => 'required|array|max:100', 'quotes.*.master_price' => 'required|numeric|decimal:0,8|gt:0', 'quotes.*.bid' => 'required|numeric|decimal:0,8|gt:0', 'quotes.*.ask' => 'required|numeric|decimal:0,8|gt:0'])->validate();
         DB::transaction(function () use ($admin, $accountId, $d): void {
             DB::table('copy_trading_settings')->where('id', 1)->lockForUpdate()->first();
             CopyTradingConfigService::admin($admin);

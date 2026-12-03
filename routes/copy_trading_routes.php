@@ -19,6 +19,8 @@ Route::middleware(['auth', 'throttle:20,1'])->group(function (): void {
 Route::middleware(['auth', 'account.not_blocked', 'admin', 'throttle:30,1'])->group(function (): void {
     Route::post('/admin/copy-trading/masters/{master}/status', [Copy::class, 'masterEnabled'])->whereNumber('master')->name('admin.copy-trading.master-status');
     Route::post('/admin/copy-trading/operations/{operation}/reconcile', [Copy::class, 'reconcile'])->whereNumber('operation')->name('admin.copy-trading.reconcile');
+    Route::post('/admin/copy-trading/company', [Copy::class, 'company'])->name('admin.copy-trading.company');
+    Route::post('/admin/copy-trading/brokers/{broker}/instruments', [Copy::class, 'instruments'])->whereNumber('broker')->name('admin.copy-trading.instruments');
     Route::get('/admin/copy-trading', [Copy::class, 'admin'])->name('admin.copy-trading');
     Route::post('/admin/copy-trading/controls', [Copy::class, 'controls'])->name('admin.copy-trading.controls');
     Route::post('/admin/copy-trading/brokers', [Copy::class, 'broker'])->name('admin.copy-trading.broker.create');

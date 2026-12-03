@@ -76,3 +76,66 @@ Draft PR #1: https://github.com/jasmeet47/leobot-mlm/pull/1
 GitHub Actions run https://github.com/jasmeet47/leobot-mlm/actions/runs/47081857591 failed at **Audit PHP Dependencies** before CI tests ran. Laravel framework 13.40.0 is affected by GHSA-cq3g-fj94-c8p3 (empty array key validation bypass); the first fixed 13.x release is 13.43.0. Local test results above remain actual passes, but CI validation is NOT complete and CODE_REVIEW_READY=NO. SANDBOX_READY=YES applies only to isolated synthetic local tests.
 
 A temporary proposed lockfile updates only laravel/framework to 13.43.0. It has not been applied: AGENTS.md line 27 explicitly requires owner approval for dependency changes. No audit exception or workflow bypass was added. After approval, install the patch, rerun all tests and obtain passing GitHub checks before declaring review readiness.
+
+# V2 final local verification — company-controlled sandbox
+
+Starting commit: c784a8309ad2a8cc48702d68761fb335a9dc52b5. Existing review branch retained; no deployment/merge.
+
+| Check | Actual result |
+|---|---|
+| Full repository, PHP 8.4 | 845 PASS / 5,587 assertions; 0 failures/errors/skips |
+| Copy Trading V1/V1.1/V2/concurrency | 82 PASS / 322 assertions |
+| V2-specific scenarios | 20 PASS / 88 assertions |
+| Financial isolation / disposable DB guard / Beta isolation | 5 PASS / 12 assertions |
+| Responsive Chromium | 4 PASS: member/admin at 1440/390 px; no overflow/JS errors |
+| Formatter / composer validate / frontend build | PASS |
+| npm audit | 0 vulnerabilities |
+| Dependencies and existing MT5 bridge/Bot | Unchanged |
+
+All database tests use the physically guarded `127.0.0.1:5433/leobot_financial_disposable` and synthetic accounts. No live broker/server/database was accessed. The financial snapshot comparison still covers 29 legacy financial/settings tables plus member balances/state. Existing wallet, ledger, staking, deposit/withdrawal, generation, Magic and split source files were not changed.
+
+20 V2 tests cover company-only settings and member tamper rejection; one-click connection and explicit consent; BUY/SELL and SL/TP; partial/full closes and duplicate/reordered adjustments; contract sizes, cent conversion and volume-step floor; cross-broker switch; slippage/spec/currency rejection; pending trigger/expiry/cancellation; OFF/Stop supported exits; fresh IB enforcement; synthetic publisher event detection/deduplication/gaps/expiry and member rejection. Existing actual multi-worker duplicate/control races and killed-worker rollback/recovery tests also passed.
+
+The first post-layout targeted run found two legacy label assertions after the requested heading change. Those assertions were updated, the expected navigation label retained and both the full and targeted suites rerun successfully. No failing check was suppressed.
+
+Screenshots (actual authenticated synthetic Laravel responses, no deployed site):
+- [Member desktop](/workspace/artifacts/copy-trading-v2/member-desktop.png)
+- [Member mobile](/workspace/artifacts/copy-trading-v2/member-mobile.png)
+- [Admin desktop](/workspace/artifacts/copy-trading-v2/admin-desktop.png)
+- [Admin mobile](/workspace/artifacts/copy-trading-v2/admin-mobile.png)
+- [Browser checks](/workspace/artifacts/copy-trading-v2/browser-results.json)
+
+The separate publisher detects **synthetic snapshots only**. No actual terminal observer, external broker ingestion, native subscription or live fill is claimed. P/L remains explicitly unavailable rather than fabricated. Real API authorization, company IB/partner records, legal approvals, official instrument constraints, non-USD conversion and broker E2E proof remain blockers. The V2 additive migration defaults trading OFF and pauses old subscriptions; no remote migration is run.
+
+MEMBER_ONE_CLICK_UI=YES (sandbox review)
+COMPANY_MASTER_CONTROL=YES
+AUTOMATIC_LOT_CALCULATION=YES (verified synthetic USD/cent specs; unsupported conversion fails closed)
+SAME_BROKER_SANDBOX=PASS
+CROSS_BROKER_SANDBOX=PASS
+MANDATORY_IB=PASS
+LIVE_READY=NO
+PRODUCTION_READY=NO
+
+GitHub CI is recorded against the final pushed commit in the final report; local counts above do not imply a CI result.
+
+## Exact V2 changed files relative to c784a83
+
+- `app/Http/Controllers/CopyTradingController.php`
+- `app/Services/CompanyCopyTradingService.php`
+- `app/Services/CompanyMasterPublisher.php`
+- `app/Services/CopyTradingConfigService.php`
+- `app/Services/CopyTradingExecutionService.php`
+- `app/Services/CopyTradingService.php`
+- `config/copy_trading.php`
+- `database/migrations/2026_12_03_165523_add_company_controls_to_copy_trading.php`
+- `docs/COPY_TRADING_REVIEW.md`
+- `docs/COPY_TRADING_TEST_RESULTS.md`
+- `resources/views/admin/copy-trading.blade.php`
+- `resources/views/member/copy-trading.blade.php`
+- `resources/views/partials/copy-broker-cards.blade.php`
+- `routes/copy_trading_routes.php`
+- `tests/Feature/CopyTradingExecutionTest.php`
+- `tests/Feature/CopyTradingTest.php`
+- `tests/Feature/CopyTradingV11Test.php`
+- `tests/Feature/CopyTradingV2Test.php`
+- `tests/Support/CopyTradingFixtures.php`

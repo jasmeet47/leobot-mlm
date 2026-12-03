@@ -105,3 +105,40 @@ Draft PR #1: https://github.com/jasmeet47/leobot-mlm/pull/1
 GitHub Actions run https://github.com/jasmeet47/leobot-mlm/actions/runs/47081857591 failed at **Audit PHP Dependencies** before CI tests ran. Laravel framework 13.40.0 is affected by GHSA-cq3g-fj94-c8p3 (empty array key validation bypass); the first fixed 13.x release is 13.43.0. Local test results above remain actual passes, but CI validation is NOT complete and CODE_REVIEW_READY=NO. SANDBOX_READY=YES applies only to isolated synthetic local tests.
 
 A temporary proposed lockfile updates only laravel/framework to 13.43.0. It has not been applied: AGENTS.md line 27 explicitly requires owner approval for dependency changes. No audit exception or workflow bypass was added. After approval, install the patch, rerun all tests and obtain passing GitHub checks before declaring review readiness.
+
+# V2 — Company-controlled one-click sandbox review
+
+This section supersedes V1/V1.1 member-selected strategy/risk behavior described above. V1 history remains for audit context. No live broker support is asserted.
+
+## Ownership and member flow
+
+Admin chooses the single company master (including its Bot strategy ID), equity/fixed sizing, maximum lot, drawdown, daily loss, cross-broker switch and slippage. Per-broker symbol mapping and synthetic instrument specifications remain Admin-only. Settings/specification changes increment a policy revision, cancel queued entry intents and pending orders, and pause active subscriptions. Execution recomputes the company-policy hash; client values cannot override it. Default Copy Trading remains OFF, cross-broker OFF, mandatory company IB ON, real adapters unavailable.
+
+Members select broker/account, submit no broker password, obtain independent ownership/IB review, click Connect Account, read risk/fee/jurisdiction disclosures and click START COPY TRADING. No strategy, lot or risk editor is rendered. The legacy preparation endpoint rejects trading-parameter fields; the underlying service rejects any master/risk differing from the company policy. Accounts/subscriptions and consent remain bound to the authenticated owner. Pause/Stop rights and history persist. The company Bot/EA is not changed.
+
+Profit/Loss is explicitly unavailable until independently verified broker P/L exists. Sandbox actions do not generate real P/L, wallet credits, fees or profit distributions. No successful real broker connection/subscription/fill is simulated as live.
+
+## Separate Master Trade Publisher design and implemented boundary
+
+`CompanyMasterPublisher::detect` compares explicitly synthetic, immutable-key snapshots and derives opens, pending placements/triggers, SL/TP modifications, proportional partial closes and full closes. Increases/reversals require a new source identity. `publish` requires active Admin authorization, explicit sandbox mode, the selected company master, fresh capture time, sequential publication, immutable event IDs and matching replay hashes. Durable publication and operation IDs are committed atomically; a gap fails closed for reconciliation. No member publisher route exists.
+
+This is a **local synthetic publisher boundary**, not an MT5 terminal integration. A future separately authorized read-only Windows observer would attach to an independently verified dedicated terminal, filter the company EA magic/strategy identity, keep durable checkpoints and normalize broker events into this boundary. It must not modify the EA. Actual terminal polling, authenticated external ingestion, broker product authorization and live execution are deliberately not implemented or connected in this review; they require owner approval and official broker evidence. Polling snapshots can miss transient events; a real observer requires deal/order history reconciliation. Do not present this boundary as live automatic copy trading.
+
+## Execution and broker constraints
+
+- BUY/SELL opens and four synthetic pending types: buy/sell limit and buy/sell stop. A pending record is not a fill. Only a company trigger plus a fresh matching quote can transition it; expiry, cancellation, OFF/Stop or changed consent prevents entry. Unsupported pending types fail validation.
+- Company SL/TP prices are mapped through the configured price scale. Modifications require the exact source position and fresh quote; out-of-order completed adjustments cannot overwrite newer protection. OFF/Stop/expired IB permits tightening an existing SL with unchanged TP, supported partial/full exits and reconciliation, not risk-increasing modifications.
+- Partial close volume floors to the instrument step. A below-minimum close or remainder is skipped, never increased or silently converted to full close. Reconciliation writes absolute remaining volume, preserving idempotency.
+- Equity sizing uses standard/cent monetary normalization, source/destination lot units and contract-size ratio. Both company max lot and instrument max cap apply before volume-step floor. A below-minimum order is skipped. Fixed mode means Admin-configured destination broker lots. Instrument specs are synthetic Admin inputs, not verified live broker specifications.
+- Only USD (including USD cent accounts) is supported. Missing/non-USD conversion, specifications, mapping, quotes, ownership/IB, consent, jurisdiction, heartbeat or current policy fails closed. No FX rate is invented. Price scale and slippage basis points reject incompatible quotes. Live tick sizes, stop/freeze distances and actual execution/slippage evidence remain broker-integration blockers.
+- All worker/control paths retain the global serialization lock and source-master idempotency. Cancelled entries do not resurrect after ON/restart; prior simulated results can still be reconciled and exited. Existing multi-process duplicate/race/crash recovery tests remain enabled.
+
+## Schema and protection
+
+V2 adds an additive Copy Trading-only migration: company policy/revision, broker specifications, position protection/pending metadata and publisher event records. On upgrade it switches Copy Trading OFF, cancels queued entries and pauses subscriptions; existing positions/history remain. Existing positions must be reconciled/closed before changing their company master or risk. No automatic deployed migration, worker provisioning, Production change or rollout is performed.
+
+Dependencies, existing MT5 bridge/Bot, wallet/ledger, deposits/withdrawals, staking, recorded profit splits (including 67/30/3), generation and Magic source files remain unchanged relative to c784a8309ad2a8cc48702d68761fb335a9dc52b5. No paid services, external broker connection, live DB, Demo, Render deployment or merge is used.
+
+## Remaining blockers
+
+Official broker/product-specific authorizations, API scopes, company partner/strategy IDs, independently obtained IB/ownership records, actual broker sandbox credentials and end-to-end proof, native lifecycle/reconciliation, real read-only terminal observer and regulatory approvals remain absent/unverified. Multi-currency FX conversion, symbol tick/stop constraints and partial-fill/netting behavior require official specifications and further isolated implementation. BROKER_NATIVE_READY=NO, LIVE_READY=NO, PRODUCTION_READY=NO.
