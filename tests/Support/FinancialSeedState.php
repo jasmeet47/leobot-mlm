@@ -25,6 +25,8 @@ final class FinancialSeedState
         'referral_privacy_settings',
         'staking_controls',
         'restaking_controls',
+        'copy_trading_settings',
+        'copy_brokers',
         'member_security_controls',
         'member_transfer_settings',
         'withdrawal_settings',
@@ -121,6 +123,10 @@ final class FinancialSeedState
             }
 
             DB::table($table)->insert($rows);
+            if ($table === 'copy_brokers') {
+                // Explicit seed IDs do not advance PostgreSQL sequences after truncation.
+                DB::statement("SELECT setval(pg_get_serial_sequence('copy_brokers', 'id'), (SELECT MAX(id) FROM copy_brokers), true)");
+            }
         }
     }
 }
