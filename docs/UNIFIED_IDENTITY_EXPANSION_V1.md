@@ -33,8 +33,26 @@ Migration `up` uses PostgreSQL transaction-local lock timeout 2 seconds and stat
 - Composer audit endpoint in this Cloud environment returned CONNECT HTTP403. Local advisory status is NOT VERIFIED; GitHub audit results, when available, must be reported separately.
 - Registration, SSO exchange, mobile proof, verified linking, synchronization, admin activation UI and end-to-end token/replay tests are not implemented by this expansion milestone. Do not claim Beta/Live readiness.
 
-## Local evidence
+## Initial expansion evidence (before security/rehearsal follow-up)
 
 LumiFlowOn: 850 tests / 5,608 assertions PASS on guarded `127.0.0.1:5433/leobot_financial_disposable`. PlayDex: 30 tests / 1,271 assertions PASS on distinct guarded `127.0.0.1:5433/playdex_test`. Each includes five expansion/rollback tests. Existing tests cover wallet/game/financial/copy behavior; they are not new SSO evidence. Frontend builds pass and npm audits report zero vulnerabilities. No UI redesign was made; captured login screenshots are compatibility evidence only.
 
 No Production, Beta, Demo, live DB, paid service, broker order, deployment or PR merge. Existing Copy Trading review branch remains at `4dbe8cf044a925142b2090a2b3001ec988e137c8` unchanged. Commit hashes and final CI status are supplied in the delivery report.
+
+## Security and rehearsal follow-up
+
+The owner subsequently requested completion of the security patch and load/concurrency/rollout tests. Exactly `laravel/framework` 13.43.0 → 13.44.1 was updated in this integration branch for GHSA-c25c-x5r7-2v5m. No other package version changed. The earlier one-package proposal is now applied; GitHub results are reported against the final commit separately. Copy Trading and deployed application branches are not patched or modified by this work.
+
+Migration rollback now has the same transaction-local 2s lock timeout / 20s statement timeout as expansion. Actual isolated-process rehearsal evidence:
+
+- Lumi: eight independent workers raced to add one pending mapping for a synthetic existing local user. Exactly one committed; seven received SQLSTATE 23505. This tests mapping uniqueness, not completed common registration or verified account linking.
+- With `identity_members` locked by another transaction, rollback aborted with SQLSTATE 55P03 in 2,034 ms. At the same time eight worker processes ran ten legacy GET /login HTTP-kernel requests each: **80/80 HTTP 200**, zero errors. Local request p95 32.48 ms; maximum 52.71 ms (worker bootstrap excluded).
+- PlayDex: while `identity_links` was locked, rollback aborted with SQLSTATE 55P03 in 2,053 ms; eight processes completed **80/80 legacy page requests with HTTP 200**, zero errors. Local request p95 21.02 ms; maximum 43.31 ms (worker bootstrap excluded).
+- Both rehearsals verified unchanged hashes of all legacy table rows and kept expansion tables intact after lock-aborted rollback. Test workers enforce exact physical disposable DB identity; they are not public routes.
+- Final local full suites: Lumi **852 tests / 5,654 assertions PASS**; PlayDex **31 tests / 1,303 assertions PASS**. Databases remain physically guarded local `leobot_financial_disposable` and `playdex_test` respectively. No live DB was accessed.
+
+These are application-kernel local concurrency checks on default-OFF integration, not TCP/edge/CDN, enabled SSO, high-volume Production capacity, browser failover or whole-site zero-downtime proof. No Production SLA is asserted. Existing migration/rollback tests additionally prove legacy pages work with identity tables present and absent, and data-bearing rollback refuses deletion.
+
+### Remaining SSO prerequisite — explicit stop gate
+
+A real approved mobile ownership proof/delivery mechanism is still unavailable. Email OTP does not prove phone control. Under the owner's instruction to stop safely on unavailable prerequisites, verified-mobile SSO/account linking must not be enabled or falsely reported complete. Common registration, OIDC issuance/callback/revocation flows and linked product sessions remain unimplemented; no placeholder token endpoint or fake proof has been exposed. A supported real proof mechanism and protocol E2E/conformance/security checks are required before those features can be completed. Existing OTP policies, passwords, admin TOTP, point percentages and financial rules remain unchanged. No paid SMS/IdP or broker connection was purchased or made.

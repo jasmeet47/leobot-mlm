@@ -75,6 +75,10 @@ return new class extends Migration
 
     public function down(): void
     {
+        if (DB::getDriverName() === 'pgsql') {
+            DB::statement("SET LOCAL lock_timeout = '2s'");
+            DB::statement("SET LOCAL statement_timeout = '20s'");
+        }
         // Operational rollback keeps mappings/evidence; never erase identity history through migrate:rollback.
         foreach (['identity_outbox', 'identity_link_reviews', 'identity_entitlements', 'identity_members'] as $table) {
             if (DB::table($table)->exists()) {
