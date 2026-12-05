@@ -25,6 +25,7 @@ final class FinancialSeedState
         'referral_privacy_settings',
         'staking_controls',
         'restaking_controls',
+        'identity_controls',
         'copy_trading_settings',
         'copy_brokers',
         'member_security_controls',

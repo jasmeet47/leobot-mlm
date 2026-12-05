@@ -2,7 +2,7 @@ name: LUMIFLOWON Release Verification
 
 on:
   push:
-    branches: [main, 'release/**']
+    branches: [main, 'release/**', 'review/unified-identity-v1-20261205']
   pull_request:
     branches: [main, 'release/**']
 
