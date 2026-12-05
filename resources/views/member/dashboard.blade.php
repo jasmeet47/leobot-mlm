@@ -37,6 +37,7 @@
 
             <div class="lb-menu-group-title" role="heading" aria-level="3">My Finance</div>
             <a class="action" href="{{ route('member.restaking') }}">Restaking</a>
+            <a class="action" href="{{ route('member.copy-trading') }}">Copy Trading</a>
             @if(($canReviewTradingProfit ?? false) && !config('leobot.admin_profit_verification_enabled',false))<a class="action" href="{{ route('reviewer.trading-profit.index') }}">Independent Profit Review</a>@endif
             <a class="action" href="{{ route('member.detail', ['panel' => 'income-summary']) }}">Income Details</a>
             <a class="action" href="{{ route('member.detail', ['panel' => 'self-trading-profit']) }}">Self Trading Profit</a>
@@ -136,6 +137,7 @@ $dashboardLinks = \Illuminate\Support\Facades\Schema::hasTable('dashboard_quick_
   </div>
 </section>
 <!-- /LUMIFLOWON_QUICK_ACTIONS_SAFE_V1 -->
+@include('partials.copy-broker-cards')
 @if($lbPanel==='magic-team' && isset($magicTeam) && is_array($magicTeam) && ($magicTeam['visible_levels'] ?? 0) > 0)
 <section id="magic-team" class="lb-quick-actions" aria-label="{{ (int) ($magicTeam['visible_levels'] ?? 20) }}-Level Magic Team Overview">
   <h2>Global Magic Team</h2>
